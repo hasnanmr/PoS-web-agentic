@@ -141,13 +141,19 @@ def ctx(client: TestClient) -> dict[str, Any]:
 
 def _insert_orders(tenant: str, outlet: str, n: int, at: str, *, status: str = "completed",
                    payment: str = "paid") -> None:  # fmt: skip
-    """`n` paid counter orders of Rp 10.000 (no payment row) created at the SQL time `at`."""
+    """`n` counter orders of Rp 10.000 (no payment row) created at the SQL time `at`; a paid,
+    not cancelled one gets its revenue ledger row, as the app posts it at payment."""
     admin_sql(
-        "insert into app.orders (tenant_id, outlet_id, order_no, channel, type, payment_mode,"
-        " status, payment_status, subtotal, total, created_by_actor, created_at)"
+        "with o as (insert into app.orders (tenant_id, outlet_id, order_no, channel, type,"
+        " payment_mode, status, payment_status, subtotal, total, created_by_actor, created_at)"
         " select %s, %s, (select coalesce(max(order_no), 1000) from app.orders"
         "   where outlet_id = %s) + g, 'counter', 'takeaway', 'pay_first', %s, %s, 10000, 10000,"
-        f" 'system', {at} from generate_series(1, %s) g",
+        f" 'system', {at} from generate_series(1, %s) g returning *)"
+        " insert into app.ledger_entries (tenant_id, outlet_id, type, amount, business_date,"
+        " order_id, actor_type)"
+        " select tenant_id, outlet_id, 'revenue', subtotal,"
+        f" (created_at at time zone '{TZ}')::date, id, 'system'"
+        " from o where payment_status = 'paid' and status <> 'cancelled'",
         (tenant, outlet, outlet, status, payment, n),
     )
 
@@ -322,3 +328,64 @@ def test_owner_only_and_bad_input(client, ctx) -> None:
     assert res.status_code == 404
     # "year" is a drawer period (Item terlaris "Tahun ini"), not an O2 header period.
     assert client.get(SUMMARY, headers=ctx["owner"], params={"period": "year"}).status_code == 422
+
+
+def test_drawer_revenue_follows_the_tile_across_midnight_and_refunds(client, ctx) -> None:
+    """#78: a bill opened before midnight and paid after it, and a refund the next day, land
+    on the same day in the drawer as on the Revenue tile that opens it. Runs last: it adds a
+    third outlet."""
+    tenant, owner = ctx["tenant"], ctx["owner"]
+    res = client.post("/api/v1/owner/outlets", headers=owner, json={"name": "Lembang"})
+    assert res.status_code == 201, res.text
+    outlet = res.json()["id"]
+    today, yesterday = _today(), _today() - timedelta(days=1)
+    # Open bill: opened yesterday 23:30, its order added today 00:10, paid today (Rp 50.000).
+    bill = admin_sql(
+        "insert into app.bills (tenant_id, outlet_id, guest_name, status, opened_at,"
+        " opened_by_actor, closed_at, subtotal, pb1_rate_bps, pb1_amount, total)"
+        f" values (%s, %s, 'Rama', 'closed', {LOCAL_MIDNIGHT} - interval '30 minutes', 'system',"
+        " now(), 50000, 0, 0, 50000) returning id",
+        (tenant, outlet),
+    )[0][0]
+    admin_sql(
+        "insert into app.orders (tenant_id, outlet_id, bill_id, order_no, channel, type,"
+        " payment_mode, status, payment_status, subtotal, total, created_by_actor, created_at)"
+        " values (%s, %s, %s, 2001, 'counter', 'dine_in', 'open_bill', 'completed', 'paid',"
+        f" 50000, 50000, 'system', {LOCAL_MIDNIGHT} + interval '10 minutes')",
+        (tenant, outlet, bill),
+    )
+    admin_sql(
+        "insert into app.ledger_entries (tenant_id, outlet_id, type, amount, business_date,"
+        " bill_id, actor_type) values (%s, %s, 'revenue', 50000, %s, %s, 'system')",
+        (tenant, outlet, today, bill),
+    )
+    # Refund: an order of yesterday 12:00 (Rp 30.000) refunded today.
+    order = admin_sql(
+        "insert into app.orders (tenant_id, outlet_id, order_no, channel, type, payment_mode,"
+        " status, payment_status, subtotal, total, created_by_actor, created_at)"
+        " values (%s, %s, 2002, 'counter', 'takeaway', 'pay_first', 'completed', 'refunded',"
+        f" 30000, 30000, 'system', {LOCAL_MIDNIGHT} - interval '12 hours') returning id",
+        (tenant, outlet),
+    )[0][0]
+    for kind, amount, day in (("revenue", 30000, yesterday), ("refund", -30000, today)):
+        admin_sql(
+            "insert into app.ledger_entries (tenant_id, outlet_id, type, amount, business_date,"
+            " order_id, actor_type) values (%s, %s, %s, %s, %s, %s, 'system')",
+            (tenant, outlet, kind, amount, day, order),
+        )
+
+    for params in (
+        {"period": "today"},
+        {"period": "range", "from": str(yesterday), "to": str(yesterday)},
+        {"period": "range", "from": str(yesterday), "to": str(today)},
+    ):
+        tile = _get(client, ctx, SUMMARY, outlet_id=outlet, **params)["kpis"]
+        drawer = _get(client, ctx, outlet_id=outlet, **params)
+        assert drawer["summary"]["revenue_excl_pb1"] == tile["revenue_excl_pb1"], params
+        assert drawer["summary"]["orders"] == tile["orders"], params
+        assert sum(o["revenue_excl_pb1"] for o in drawer["by_outlet"]) == tile["revenue_excl_pb1"]
+    # Today: the bill's order is counted (created today), its money is yesterday's (bill opened
+    # yesterday), and the refund lowers yesterday, the refunded order's day.
+    assert _get(client, ctx, outlet_id=outlet)["summary"]["revenue_excl_pb1"] == 0
+    day_before = {"period": "range", "from": str(yesterday), "to": str(yesterday)}
+    assert _get(client, ctx, outlet_id=outlet, **day_before)["summary"]["revenue_excl_pb1"] == 50000

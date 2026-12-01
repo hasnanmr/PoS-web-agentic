@@ -180,7 +180,9 @@ async def update_outlet(
         )
         if (await cur.fetchone())[0]:  # type: ignore[index]
             raise ConflictError(
-                "bills_open", "close or void the open bills before changing PB1", {"field": "pb1"}
+                "bills_open",
+                "close or void the open bills that still have orders before changing PB1",
+                {"field": "pb1"},
             )
     assignments = ", ".join(f"{field} = %s" for field in changes)
     try:

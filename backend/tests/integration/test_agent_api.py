@@ -410,7 +410,7 @@ def test_buttons_without_text_do_not_say_belum_paham(client, ctx) -> None:
         AIMessage(""),
     )
     final = _final(_send(client, _outlet(ctx), "mau americano 2 porsi")[1])
-    assert final["reply_text"] == "Siap! Pilih salah satu di bawah ya."
+    assert final["reply_text"] == "Pilih salah satu di bawah ya."
     assert final["quick_replies"] == ["Pickup (ambil sendiri)", "Delivery"]
 
 

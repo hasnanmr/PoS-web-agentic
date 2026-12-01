@@ -228,26 +228,29 @@ def test_an_empty_open_bill_does_not_lock_pb1(client, ctx) -> None:
     )
     assert res.status_code == 201, res.text
     empty_bill = res.json()["id"]
+    order = None
+    try:
+        # A guest bill with no order has no total to disagree with the new rate.
+        res = client.patch(url, headers=owner, json={"pb1_rate_bps": 500})
+        assert res.status_code == 200, res.text
 
-    # A guest bill with no order has no total to disagree with the new rate.
-    res = client.patch(url, headers=owner, json={"pb1_rate_bps": 500})
-    assert res.status_code == 200, res.text
-
-    # Once a bill has an order, PB1 is locked again.
-    roti = _menu(client, ctx)["Roti Bakar Cokelat"]["product_id"]
-    order = _bill_order(client, ctx, _table(client, ctx, "M03"), roti)
-    res = client.patch(url, headers=owner, json={"pb1_rate_bps": before})
-    assert res.status_code == 409 and res.json()["error"]["code"] == "bills_open"
-
-    # Leave the module's outlet as it was: no open bill, the original rate.
-    assert client.post(f"/api/v1/ops/bills/{empty_bill}/void", headers=staff).status_code == 204
-    res = client.post(
-        f"/api/v1/ops/bills/{order['bill_id']}/close",
-        headers=staff,
-        json={"method": "qris"},
-    )
-    assert res.status_code == 200, res.text
-    assert client.patch(url, headers=owner, json={"pb1_rate_bps": before}).status_code == 200
+        # Once a bill has an order, PB1 is locked again.
+        roti = _menu(client, ctx)["Roti Bakar Cokelat"]["product_id"]
+        order = _bill_order(client, ctx, _table(client, ctx, "M03"), roti)
+        res = client.patch(url, headers=owner, json={"pb1_rate_bps": before})
+        assert res.status_code == 409 and res.json()["error"]["code"] == "bills_open"
+    finally:
+        # Leave the module's outlet as it was, even when a step above failed: no open bill,
+        # the original rate.
+        client.post(f"/api/v1/ops/bills/{empty_bill}/void", headers=staff)
+        if order is not None:
+            client.post(
+                f"/api/v1/ops/bills/{order['bill_id']}/close",
+                headers=staff,
+                json={"method": "qris"},
+            )
+        res = client.patch(url, headers=owner, json={"pb1_rate_bps": before})
+        assert res.status_code == 200, res.text
 
 
 def test_closed_bill_keeps_its_snapshot_and_pb1_is_locked_while_bills_are_open(client, ctx) -> None:
