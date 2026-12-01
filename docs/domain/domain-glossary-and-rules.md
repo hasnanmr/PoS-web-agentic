@@ -23,9 +23,12 @@ Decisions recorded from the product owner on 2026-11-17:
 | Menu / item | `product` | A menu item, shared across the tenant's outlets. Price is per outlet. |
 | Add-on | `addon_group`, `addon_option` | Group (e.g. Ukuran) with up to 10 options; single or multiple choice; required or optional. Options can add price and recipe changes. |
 | Harga outlet | `outlet_price` | Price of a product or add-on option at one outlet. |
-| Bahan | `stock_item` | An ingredient or packaging item tracked per outlet in a base unit. |
-| Resep | `recipe_item` | Ingredient quantity needed for one portion of a product (or for an add-on option). |
-| Pergerakan stok | `stock_movement` | Append-only change to stock: sale, sale reversal, restock, waste, adjustment. Stock level = sum of movements. |
+| Bahan | `stock_item` | An ingredient or packaging item tracked per outlet in a base unit. Kind `raw` (bahan baku) or `prep` (bahan setengah jadi). |
+| Bahan setengah jadi | `stock_item` with `kind = 'prep'` | Made in the kitchen from raw ingredients per batch (e.g. whipped cream, milk base, saus bechamel). Has its own stock, threshold and movements per outlet; its stock only goes up through a production, which always deducts the raw ingredients (FR4.12–FR4.14). |
+| Resep | `recipe_item` | Ingredient quantity needed for one portion of a product (or for an add-on option). The ingredient may be raw or prep. |
+| Resep batch | `prep_recipe_item` + `stock_items.batch_yield` | Raw ingredient quantities for one batch of a prep item, and how much one batch yields in the prep item's base unit. Raw ingredients only (one level). |
+| Produksi | `production_batch` | One recorded production of a prep item at an outlet: `batches` × recipe deducted from raw ingredients (`production_use`), `batches` × yield added to the prep item (`production`), in one transaction. |
+| Pergerakan stok | `stock_movement` | Append-only change to stock: sale, sale reversal, restock, waste, adjustment, production, production use. Stock level = sum of movements. |
 | Sold out / habis | derived | A product is unavailable at an outlet when any ingredient is below one portion. |
 | Order | `order` | One order from a channel. Has an order status and a separate payment status. |
 | Kanal | `order_channel` | `web_online`, `web_table`, `counter` (MVP); `whatsapp_online`, `whatsapp_table` reserved for Phase 3. |
@@ -94,7 +97,8 @@ Enum values are lower snake case in the database and API; UI labels are Bahasa I
 | `bill_status` | `open`, `closed`, `voided` | `voided`: every order on the bill was cancelled. |
 | `cashier_shift_status` | `open`, `closed` | One open shift per drawer. |
 | `stock_unit` | `g`, `ml`, `pcs` | Base units. kg/L are display conversions (T-007). |
-| `stock_movement_type` | `sale`, `sale_reversal`, `restock`, `waste`, `adjustment` | Signed quantity. `adjustment` can be + or −. |
+| `stock_item_kind` (T-150) | `raw`, `prep` | Bahan baku / bahan setengah jadi. Locked once the item has movements or is in a recipe. |
+| `stock_movement_type` | `sale`, `sale_reversal`, `restock`, `waste`, `adjustment`, `production`, `production_use` (T-150) | Signed quantity. `adjustment` can be + or −. `production` (+, prep items only) and `production_use` (−, raw only) always carry a `production_batch_id`. UI labels: produksi, pakai. |
 | `ledger_entry_type` | `revenue`, `pb1`, `delivery_fee`, `refund`, `expense`, `cash_shortage`, `cash_surplus`, `reversal` | Signed amount (+ cash in, − cash out). |
 | `po_payment_term` (T-125) | `pay_later`, `pay_in_advance` | Fixed when the PO is created. |
 | `po_status` (T-125) | `open`, `difference_found`, `closed`, `cancelled` | `open` until goods are checked; `difference_found` while a line is short; `closed` by staff when every line matches, or only by the owner with a note; `cancelled` only with no payment and no goods. |
@@ -139,6 +143,7 @@ Rules:
 - Order creation checks and deducts all ingredients (items + add-ons) in **one transaction** with row locks, so stock never goes below zero and two customers cannot take the last portion (FR4.6, AC2.10).
 - A product is sold out at an outlet if any ingredient's stock < one portion's requirement; same for add-on options (FR4.7).
 - Low-stock warning when stock < the item's per-outlet threshold (FR4.3).
+- Prep items (FR4.12–FR4.14): a batch recipe uses raw ingredients only (one level). A production deducts every raw ingredient and adds the prep item in one transaction with row locks; if any raw ingredient is short, nothing is written (`insufficient_stock`). Orders deduct the prep item itself, never its raw ingredients, and sold out uses the prep item's stock. A prep item's stock only increases through a production (which deducts the raw ingredients) or a `sale_reversal` of an order; restock, PO lines and upward adjustments are refused for prep items. Changing a batch recipe affects later productions only.
 - Every movement records actor and time; movements are append-only.
 
 ## 7. Cash and shifts
