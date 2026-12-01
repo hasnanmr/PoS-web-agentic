@@ -84,7 +84,9 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
   - Restock, waste, adjustment, penjualan, dan pembatalan dicatat sebagai stock movement.
   - Stok tidak dapat diedit langsung.
   - Movement tidak dapat diubah atau dihapus dan menyimpan tipe, jumlah, outlet, aktor, dan waktu.
-- **Traceability:** FR4.1, FR4.2, FR4.5, AC4.1, AC4.2, AC4.4
+  - Bahan setengah jadi (mis. whipped cream, milk base, saus bechamel) punya resep per batch dari bahan baku saja dan hasil per batch; owner atau staf mencatat produksi per batch, yang memotong bahan baku dan menambah stok bahan setengah jadi dalam satu transaksi.
+  - Resep menu bisa memakai bahan baku dan bahan setengah jadi; order memotong stok bahan setengah jadi, bukan bahan bakunya.
+- **Traceability:** FR4.1, FR4.2, FR4.5, FR4.12, FR4.13, FR4.14, AC4.1, AC4.2, AC4.4, AC4.11, AC4.12
 
 ### US-007 — Menangani stok rendah dan sold out
 
