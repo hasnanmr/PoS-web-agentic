@@ -14,7 +14,7 @@
 // - Create calls carry an Idempotency-Key and an access key made here; a retry after a lost
 //   connection reuses both, so a double tap or retry never creates a second order or booking.
 // - Customer-facing errors are everyday Bahasa, never codes, paths, or tokens (copy.ts).
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ApiError, createApi, type Api } from '../lib/api'
 import { formatRupiah } from '../lib/format'
@@ -130,9 +130,18 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
   const [footerSlot, setFooterSlot] = useState<HTMLDivElement | null>(null)
   const restored = useRef(false)
 
+  // The step card (main menu, menu, cart, details, booking, order…) sits in the chat where it was
+  // opened: after the bubble that was last when the step changed. Bubbles sent later (typing to the
+  // agent, "✓ Masuk keranjang", hints) go under it, so the chat reads in the order things happened.
+  const lastMsgId = msgs.at(-1)?.id ?? null
+  const [placed, setPlaced] = useState<{ step: Step; after: number | null }>({ step, after: lastMsgId })
+  if (placed.step !== step) setPlaced({ step, after: lastMsgId })
+
   const byId = useMemo(() => new Map(menu.map((m) => [m.product_id, m])), [menu])
   const say = useCallback((kind: Exclude<Msg['kind'], 'ai' | 'order'>, text: string) => {
-    setMsgs((m) => [...m.slice(-20), { id: nextId.current++, kind, text }])
+    // The id is taken now, not inside the updater, so ids follow the order the bubbles were sent.
+    const id = nextId.current++
+    setMsgs((m) => [...m.slice(-20), { id, kind, text }])
   }, [])
 
   // Load: page (C1/C8), menu, chat session; then a link fragment or the saved step.
@@ -182,6 +191,9 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
         setStep({ name: 'menu', quiet: talking })
       } else if (session.cart.lines.length > 0 && RESUME_STEPS.has(session.step)) {
         setStep({ name: 'cart' })
+      } else {
+        // A new step object puts the greeting after the restored bubbles, not above them.
+        setStep({ name: 'main' })
       }
       restored.current = true
       setLoad('ready')
@@ -307,15 +319,15 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
     say('info', 'Untuk sekarang pakai tombol di atas ya. Ketik "menu" kapan saja untuk kembali ke menu utama.')
   }
 
-  // The order, booking, and list cards are drawn under the bubbles, so typing there (e.g. "mau
-  // pesan lagi" while an order is in progress) would put the new chat above the card. The chat
-  // moves on instead: the order card stays in place in the chat (C7, still refreshing), and
+  // Typing while the order, booking, or a list is open (e.g. "mau pesan lagi" while an order is in
+  // progress) moves the chat on: the order card stays in place in the chat (C7, still refreshing), and
   // Pesanan Saya / Reservasi Saya stay in the main menu (C1).
   function moveOn() {
     if (!['order', 'myOrders', 'booked', 'myBookings'].includes(step.name)) return
     if (step.name === 'order') {
       const saved = step.saved
-      setMsgs((m) => [...m.slice(-20), { id: nextId.current++, kind: 'order', saved }])
+      const id = nextId.current++
+      setMsgs((m) => [...m.slice(-20), { id, kind: 'order', saved }])
     }
     location.write('')
     setStep({ name: 'menu', quiet: true })
@@ -422,41 +434,41 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
     )
   }
 
-  return (
-    <Shell header={header} footer={<>{footer}<div ref={setFooterSlot} /></>}
-      bottom={<BottomBar placeholder={placeholder} onMainMenu={mainMenu} onSend={onText} />}>
-      {msgs.map((m) => (
-        m.kind === 'ai' ? (
-          <AgentReply key={m.id} turn={m.turn} active={m.id === lastAgentId} customer={details} byId={byId} webOrdering={page.web_ordering}
-            canBook={scope.kind === 'o' && page.reservations_enabled}
-            onAdd={startAdd} onQuick={(q) => void askAgent(q)} onOrder={applyOrderDraft} onBook={applyBookingDraft}
-            onPick={(target) => go(target === 'menu' ? 'Pesan' : target === 'recs' ? 'Rekomendasi' : 'Reservasi meja', { name: target })} />
-        )
-          : m.kind === 'order' ? (
-            <OrderView key={m.id} chat={chat} saved={m.saved} link={location.href(orderFragment(m.saved))}
-              others={[]} timezone={page.outlet.timezone}
-              onGone={() => {
-                setOrders(forgetOrder(key, m.saved.order_id))
-                setMsgs((all) => all.filter((x) => x.id !== m.id))
-              }}
-              onOpen={() => undefined} />
-          )
-          : m.kind === 'me' ? <Mine key={m.id}>{m.text}</Mine>
-          : m.kind === 'resumed' ? (
-            <p key={m.id} className="flex items-center gap-2 py-1 text-[11px] text-text-muted" role="separator">
-              <span className="h-px flex-1 bg-border" />Lanjut dari chat sebelumnya<span className="h-px flex-1 bg-border" />
-            </p>
-          )
-          : m.kind === 'expired' ? (
-            <Bubble key={m.id}>
-              <p className="font-semibold">Keranjangmu sudah kosong lagi</p>
-              <p className="mt-1">Karena 2 jam tidak ada aktivitas, keranjangnya kami kosongkan. Tenang, belum ada yang dipesan kok.</p>
-              <TextLink className="mt-1" onClick={() => go('Mulai pesan lagi', { name: 'menu' })}>Mulai pesan lagi</TextLink>
-            </Bubble>
-          )
-            : <Bubble key={m.id} tone={m.kind === 'ok' ? 'success' : m.kind === 'warn' ? 'warning' : 'plain'}>{m.text}</Bubble>
-      ))}
-
+  const bubble = (m: Msg) => (
+    m.kind === 'ai' ? (
+      <AgentReply key={m.id} turn={m.turn} active={m.id === lastAgentId} customer={details} byId={byId} webOrdering={page.web_ordering}
+        canBook={scope.kind === 'o' && page.reservations_enabled}
+        onAdd={startAdd} onQuick={(q) => void askAgent(q)} onOrder={applyOrderDraft} onBook={applyBookingDraft}
+        onPick={(target) => go(target === 'menu' ? 'Pesan' : target === 'recs' ? 'Rekomendasi' : 'Reservasi meja', { name: target })} />
+    )
+      : m.kind === 'order' ? (
+        <OrderView key={m.id} chat={chat} saved={m.saved} link={location.href(orderFragment(m.saved))}
+          others={[]} timezone={page.outlet.timezone}
+          onGone={() => {
+            setOrders(forgetOrder(key, m.saved.order_id))
+            setMsgs((all) => all.filter((x) => x.id !== m.id))
+          }}
+          onOpen={() => undefined} />
+      )
+      : m.kind === 'me' ? <Mine key={m.id}>{m.text}</Mine>
+      : m.kind === 'resumed' ? (
+        <p key={m.id} className="flex items-center gap-2 py-1 text-[11px] text-text-muted" role="separator">
+          <span className="h-px flex-1 bg-border" />Lanjut dari chat sebelumnya<span className="h-px flex-1 bg-border" />
+        </p>
+      )
+      : m.kind === 'expired' ? (
+        <Bubble key={m.id}>
+          <p className="font-semibold">Keranjangmu sudah kosong lagi</p>
+          <p className="mt-1">Karena 2 jam tidak ada aktivitas, keranjangnya kami kosongkan. Tenang, belum ada yang dipesan kok.</p>
+          <TextLink className="mt-1" onClick={() => go('Mulai pesan lagi', { name: 'menu' })}>Mulai pesan lagi</TextLink>
+        </Bubble>
+      )
+        : <Bubble key={m.id} tone={m.kind === 'ok' ? 'success' : m.kind === 'warn' ? 'warning' : 'plain'}>{m.text}</Bubble>
+  )
+  // Bubbles up to the one that was last when this step opened come before its card.
+  const cut = placed.after === null ? 0 : msgs.findIndex((m) => m.id === placed.after) + 1
+  const card = (
+    <>
       {step.name === 'main' && (
         <MainMenu page={page} scope={scope} active={active[0] ?? null}
           onPick={(label, next) => go(label, next)} />
@@ -563,6 +575,14 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
         <BookingsView chat={chat} slug={scope.slug} apiBaseUrl={apiBaseUrl}
           onReschedule={(b, k) => go('↻ Jadwal ulang', { name: 'reschedule', booking: b, key: k })} />
       )}
+    </>
+  )
+
+  return (
+    <Shell header={header} footer={<>{footer}<div ref={setFooterSlot} /></>}
+      bottom={<BottomBar placeholder={placeholder} onMainMenu={mainMenu} onSend={onText} />}>
+      {/* One keyed list, so a bubble keeps its state when the card moves past it. */}
+      {[...msgs.slice(0, cut).map(bubble), <Fragment key="step">{card}</Fragment>, ...msgs.slice(cut).map(bubble)]}
     </Shell>
   )
 }
