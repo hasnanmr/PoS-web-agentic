@@ -32,7 +32,7 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | O2b Dashboard — drawer detail Revenue / Order (dari tile Revenue, tile Order, bar Order per jam, baris Item terlaris): ringkasan, per outlet, daftar order → S3 | US-032, US-056 | T-071, T-124 |
 | O3 Bisnis & Outlet (Umum: baris "Link pesan" — Salin · Bagikan; PB1, payment mode, QRIS, cash drawers, attendance tablets, grace period) | US-002, US-017, US-018, US-019, US-020, US-053, US-055 | T-011, T-014, T-039, T-066, T-118, T-121 |
 | O4 Staf & Akses (staff invitation, access matrix) | US-003, US-033 | T-006, T-012, T-013, T-066 |
-| O5 Menu, Add-on & Harga Outlet | US-002, US-005, US-008 | T-016, T-017, T-018, T-051, T-066 |
+| O5 Menu, Add-on & Harga Outlet (+ catatan: placeholder form grup add-on, item tanpa grup, data contoh outlet demo) | US-002, US-005, US-008 | T-016, T-017, T-018, T-051, T-066 |
 | O6 Resep & Bahan | US-006, US-007 | T-019, T-021, T-022, T-066 |
 | O7 Rekomendasi (owner's picks & tags) | US-028, US-029 | T-073, T-074 |
 | O8 Meja & Aturan Reservasi (+ table QR: unduh / ganti token; link outlet & QR from page 07; the "tujuan QR" choice is removed) | US-013, US-022, US-063 | T-054, T-057, T-136, T-147 |
@@ -129,8 +129,9 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | Screen | User stories | Tasks |
 |---|---|---|
 | C1 Sapaan & menu utama (link outlet `/o/<slug>`: Pesan, Rekomendasi, Reservasi, Reservasi Saya, Pesanan Saya) | US-009 | T-050, T-145 |
-| C2 Menu (kartu per kategori, foto/placeholder, habis) & bar keranjang | US-010, US-008 | T-052, T-145 |
-| C3 Pilih add-on (wajib/opsional) & catatan dapur per item | US-011 | T-052, T-145 |
+| C2 Menu (kartu per kategori, foto/placeholder, habis; tap kartu / "+ Tambah" → C3; stepper − n + setelah masuk keranjang) & bar keranjang | US-010, US-008 | T-052, T-145 |
+| C3 Sheet detail menu (bottom sheet): pilihan wajib (radio), add-on opsional (checkbox, maks n, habis redup), catatan dapur per item, stepper jumlah, "Tambah ke keranjang · Rp total" | US-011 | T-052, T-145 |
+| C3b Sheet menu tanpa add-on: placeholder "Belum ada add-on untuk menu ini", catatan & jumlah tetap | US-011 | T-052, T-145 |
 | C4 Keranjang, pickup/delivery & ringkasan (subtotal, PB1, ongkir, total) → Pesan & bayar | US-011, US-012, US-019 | T-027, T-053 |
 | C5 Data pemesan (nama, HP tanpa OTP, alamat) + pemberitahuan privasi + "dari HP ini" | US-012, US-040, US-041 | T-053, T-076, T-077 |
 | C6 Bayar QRIS statis + "Saya sudah bayar" + batas waktu (+ item habis saat pesan) | US-062, US-014, US-021 | T-028, T-036, T-034 |
@@ -243,7 +244,7 @@ Tasks that build a screen or a WhatsApp flow, and where to find them.
 |---|---|
 | T-139 Web chat wireframes | C1–C15, S2 and O8 on page 07 |
 | T-050 Main menu (outlet link / table QR) | C1, C8 |
-| T-052 Menu cards, add-ons, notes, cart | C2, C3 |
+| T-052 Menu cards, add-ons, notes, cart | C2, C3, C3b |
 | T-053 Summary, pickup/delivery, details, Pesan & bayar | C4, C5, C8 |
 | T-054 Table QR token | C8, O8 |
 | T-134 Public table API (token-scoped) | C8, C6, C7, C13 |
