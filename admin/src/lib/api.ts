@@ -113,7 +113,7 @@ const ERROR_COPY: Record<string, string> = {
   bill_not_open: 'Bill sudah ditutup atau dibatalkan.',
   bill_empty: 'Bill belum punya order.',
   bill_not_empty: 'Bill masih punya order; cancel order-nya dulu sebelum membatalkan bill.',
-  bills_open: 'Tutup atau batalkan semua open bill dulu sebelum mengubah PB1.',
+  bills_open: 'Tutup atau batalkan open bill yang masih punya order dulu sebelum mengubah PB1.',
   idempotency_key_reused: 'Permintaan ini sudah dikirim dengan isi berbeda. Muat ulang lalu coba lagi.',
   payment_mode_pay_first: 'Outlet ini memakai mode pay first.',
   addon_group_in_use: 'Opsi grup ini sudah dipakai di order; ubah opsinya saja.',

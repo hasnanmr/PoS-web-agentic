@@ -318,6 +318,45 @@ async def _orders_per_hour(
     return mark_hours(counts, _hours_in(outlets, key) | set(counts))
 
 
+# Money on O2 (tiles) and O2b (drawer): ledger rows, each dated by its order's creation time
+# (an open bill's by when it was opened), per outlet, category, and payment method. `hours`
+# (busy / quiet hours) and `hour` (one bar of Order per jam) filter on that same time.
+_LEDGER_MONEY = f"""
+select l.outlet_id, coalesce(rv.type, l.type)::text as category,
+       l.payment_method::text as method,
+       sum(l.amount)::bigint as amount, sum(l.pb1_portion)::bigint as pb1_portion,
+       coalesce(sum(o.delivery_fee), 0)::bigint as order_delivery_fee
+from app.ledger_entries l
+left join app.ledger_entries rv on rv.id = l.reverses_entry_id
+left join app.orders o on o.id = coalesce(l.order_id, rv.order_id)
+left join app.bills b on b.id = coalesce(l.bill_id, rv.bill_id)
+join app.outlets ol on ol.id = l.outlet_id
+join {_RANGES} on r.outlet_id = l.outlet_id
+where coalesce(rv.type, l.type) in ('revenue', 'pb1', 'delivery_fee', 'refund')
+  and {_ANCHOR_DATE} between r.d_from and r.d_to
+  and (%(hours)s::int[] is null or {_ANCHOR_HOUR} = any(%(hours)s::int[]))
+  and (%(hour)s::int is null or {_ANCHOR_HOUR} = %(hour)s::int)
+group by 1, 2, 3
+"""  # noqa: S608 - constant SQL fragments only
+
+
+async def _ledger_money(conn: AsyncConnection, params: Mapping[str, Any]) -> list[dict[str, Any]]:
+    cur = conn.cursor(row_factory=dict_row)
+    await cur.execute(_LEDGER_MONEY, params)
+    return await cur.fetchall()
+
+
+def _money_parts(row: Mapping[str, Any]) -> dict[str, int]:
+    """One `_LEDGER_MONEY` row as revenue (excl. PB1 and delivery fee), PB1, and delivery fee."""
+    amount = int(row["amount"])
+    if row["category"] in ("revenue", "pb1", "delivery_fee"):
+        return {row["category"]: amount}
+    # A refund row is the order total given back (negative): menu revenue + PB1 (pb1_portion)
+    # + the refunded order's delivery fee, each subtracted from its own figure.
+    pb1, delivery = int(row["pb1_portion"]), int(row["order_delivery_fee"])
+    return {"revenue": amount + pb1 + delivery, "pb1": -pb1, "delivery_fee": -delivery}
+
+
 async def _figures(
     conn: AsyncConnection, outlets: list[dict[str, Any]], key: str, hours: list[int] | None
 ) -> dict[str, Any]:
@@ -325,39 +364,13 @@ async def _figures(
     params = {**_range_params(outlets, key), "hours": hours}
     hour_filter = "(%(hours)s::int[] is null or {expr} = any(%(hours)s::int[]))"
     cur = conn.cursor(row_factory=dict_row)
-    await cur.execute(
-        f"""
-        select coalesce(rv.type, l.type)::text as category, l.payment_method::text as method,
-               sum(l.amount)::bigint as amount, sum(l.pb1_portion)::bigint as pb1_portion,
-               coalesce(sum(o.delivery_fee), 0)::bigint as order_delivery_fee
-        from app.ledger_entries l
-        left join app.ledger_entries rv on rv.id = l.reverses_entry_id
-        left join app.orders o on o.id = coalesce(l.order_id, rv.order_id)
-        left join app.bills b on b.id = coalesce(l.bill_id, rv.bill_id)
-        join app.outlets ol on ol.id = l.outlet_id
-        join {_RANGES} on r.outlet_id = l.outlet_id
-        where coalesce(rv.type, l.type) in ('revenue', 'pb1', 'delivery_fee', 'refund')
-          and {_ANCHOR_DATE} between r.d_from and r.d_to
-          and {hour_filter.format(expr=_ANCHOR_HOUR)}
-        group by 1, 2
-        """,  # noqa: S608 - constant SQL fragments only
-        params,
-    )
     k: dict[str, int] = defaultdict(int)
     method_amount: dict[str, int] = defaultdict(int)
-    for r in await cur.fetchall():
-        amount, method = int(r["amount"]), r["method"]
-        if r["category"] in ("revenue", "pb1", "delivery_fee"):
-            k[r["category"]] += amount
-        else:
-            # A refund row is the order total given back (negative): menu revenue + PB1
-            # (pb1_portion) + the refunded order's delivery fee.
-            pb1, delivery = int(r["pb1_portion"]), int(r["order_delivery_fee"])
-            k["pb1"] -= pb1
-            k["delivery_fee"] -= delivery
-            k["revenue"] += amount + pb1 + delivery
-        if method in ("cash", "qris"):
-            method_amount[method] += amount
+    for r in await _ledger_money(conn, {**params, "hour": None}):
+        for category, value in _money_parts(r).items():
+            k[category] += value
+        if r["method"] in ("cash", "qris"):
+            method_amount[r["method"]] += int(r["amount"])
     await cur.execute(
         f"""
         select o.channel::text as channel, o.type::text as type,
@@ -755,11 +768,26 @@ async def drill_orders(
                (count(*) filter (where method = 'cash'))::int as cash_count,
                (count(*) filter (where method = 'qris'))::int as qris_count
         from scope group by outlet_id, outlet
-        order by revenue_excl_pb1 desc, outlet
         """,  # noqa: S608 - constant SQL fragments only
         params,
     )
     per_outlet = await cur.fetchall()
+    if product_id is None:
+        # Revenue as on the tile that opened the drawer (#78): ledger rows dated by the order's
+        # (or the open bill's) creation time, refunds subtracted from the refunded order's day.
+        # An item row keeps the sum of its orders' subtotals (the ledger has no per-item rows).
+        revenue: dict[UUID, int] = defaultdict(int)
+        for r in await _ledger_money(conn, params):
+            revenue[r["outlet_id"]] += _money_parts(r).get("revenue", 0)
+        names = {o["id"]: o["name"] for o in outlets}
+        seen = {r["outlet_id"] for r in per_outlet}
+        per_outlet = [{**r, "revenue_excl_pb1": revenue.get(r["outlet_id"], 0)} for r in per_outlet]
+        per_outlet += [
+            {"outlet_id": o, "outlet": names[o], "orders": 0, "revenue_excl_pb1": v,
+             "cash_count": 0, "qris_count": 0}
+            for o, v in revenue.items() if o not in seen and v
+        ]  # fmt: skip
+    per_outlet.sort(key=lambda r: (-int(r["revenue_excl_pb1"]), r["outlet"]))
     summary = {
         key: sum(int(r[key]) for r in per_outlet)
         for key in ("orders", "revenue_excl_pb1", "cash_count", "qris_count")
