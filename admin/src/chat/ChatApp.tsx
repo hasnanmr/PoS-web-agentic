@@ -26,7 +26,7 @@ import { BookedCard, BookingFlow, MyBookings, type BookingPreset, type Person } 
 import { friendly, isRetryable } from './copy'
 import { cartTotal, describeLine, lineUnitPrice } from './cart'
 import {
-  CartCard, DetailsForm, FulfillmentChoice, MenuCards, MenuSheet, SummaryCard, TableChoice, type Details,
+  CartCard, DetailsForm, FulfillmentChoice, MenuCards, MenuSheet, RepeatSheet, SummaryCard, TableChoice, type Details,
 } from './OrderSteps'
 import { MyOrders, PayCard, StatusCard } from './PayStatus'
 import { isActive, useObjectUrl } from './status'
@@ -114,6 +114,8 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
   const [step, setStep] = useState<Step>({ name: 'main' })
   // C3 / C3b: the sheet detail menu open over the current step (null = closed).
   const [sheet, setSheet] = useState<ChatMenuItem | null>(null)
+  // C3c: the "pesan lagi" sheet for a menu already in the cart (null = closed).
+  const [repeat, setRepeat] = useState<ChatMenuItem | null>(null)
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [cart, setCart] = useState<CartLine[]>([])
   const [fulfillment, setFulfillment] = useState<'pickup' | 'delivery' | null>(null)
@@ -255,6 +257,7 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
 
   function mainMenu() {
     setSheet(null)
+    setRepeat(null)
     setMsgs([])
     location.write('')
     setStep({ name: 'main' })
@@ -285,14 +288,25 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
     setStep({ name: 'menu' })
   }
 
-  // C2 stepper "− n +": + adds one more of the item's latest line (same choices & note), − takes one off it.
+  // C2 stepper "− n +" (n = all lines of the item). A menu without add-ons and a single line: + / −
+  // change that line. A menu with add-ons, or several lines (different notes): C3c lists each line
+  // with its own stepper, so a friend ordering the same menu with other add-ons gets a new line.
   function stepItem(item: ChatMenuItem, delta: 1 | -1) {
-    const index = cart.findLastIndex((l) => l.product_id === item.product_id)
-    if (index < 0) { if (delta > 0) startAdd(item); return }
+    const lines = cart.filter((l) => l.product_id === item.product_id)
+    if (lines.length === 0) { if (delta > 0) startAdd(item); return }
+    if (item.addon_groups.length > 0 || lines.length > 1) { setRepeat(item); return }
+    const index = cart.findIndex((l) => l.product_id === item.product_id)
     setQuantity(index, cart[index].quantity + delta)
   }
 
   const closeSheet = useCallback(() => setSheet(null), [])
+  const closeRepeat = useCallback(() => setRepeat(null), [])
+  const repeatLines = repeat ? cart.flatMap((line, index) => (line.product_id === repeat.product_id ? [{ index, line }] : [])) : []
+  // C3c closes itself once its last line is taken off.
+  function repeatQuantity(index: number, quantity: number) {
+    if (quantity <= 0 && repeatLines.length <= 1) setRepeat(null)
+    setQuantity(index, quantity)
+  }
 
   function setQuantity(index: number, quantity: number) {
     setCart((c) => (quantity <= 0 ? c.filter((_, i) => i !== index) : c.map((l, i) => (i === index ? { ...l, quantity: Math.min(99, quantity) } : l))))
@@ -581,10 +595,15 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
       bottom={<BottomBar placeholder={placeholder} onMainMenu={mainMenu} onSend={onText} />}>
       {/* One keyed list, so a bubble keeps its state when the card moves past it. */}
       {[...msgs.slice(0, cut).map(bubble), <Fragment key="step">{card}</Fragment>, ...msgs.slice(cut).map(bubble)]}
-      {/* C3 / C3b: an overlay over the chat, not a step in it. */}
+      {/* C3 / C3b / C3c: overlays over the chat, not steps in it. */}
       {sheet && page.web_ordering && (
         <MenuSheet key={sheet.product_id} item={sheet} onClose={closeSheet}
           onAdd={(ids, note, quantity) => addLine(sheet, ids, note, quantity)} />
+      )}
+      {/* C3c: "+" / "−" on a card whose menu is already in the cart; "pilihan lain" opens C3. */}
+      {repeat && page.web_ordering && repeatLines.length > 0 && (
+        <RepeatSheet key={repeat.product_id} item={repeat} lines={repeatLines} onClose={closeRepeat}
+          onQuantity={repeatQuantity} onNew={() => { setRepeat(null); startAdd(repeat) }} />
       )}
     </Shell>
   )
