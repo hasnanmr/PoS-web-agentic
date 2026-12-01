@@ -27,4 +27,7 @@ ENV PORT=8080
 ARG VITE_API_BASE_URL
 ENV API_ORIGIN=${VITE_API_BASE_URL:-http://127.0.0.1:9} \
     NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
+# Play Store app (android/README.md): SHA-256 signing-key fingerprints for
+# /.well-known/assetlinks.json, as "AA:…","BB:…". Set it on the Railway admin service.
+ENV ANDROID_CERT_FINGERPRINTS=""
 EXPOSE 8080
