@@ -67,15 +67,7 @@ The host is in `twa-manifest.json` (`host`, `iconUrl`, `maskableIconUrl`, `webMa
 (`bubblewrap update`, bump the version, build, upload), and `assetlinks.json` must be served on
 the new domain. Prefer the custom domain before the first public release.
 
-## Play Console checklist
+## Play Console
 
-- Developer account (one-off US$25, identity verification). New **personal** accounts must run a
-  closed test with at least 12 opted-in testers for 14 days before production access;
-  organisation accounts are exempt. Check the current rule in Play Console.
-- App: name *Thinker*, category Business, default language Indonesian.
-- Store listing: 512×512 icon (`admin/public/icon-512.png`), 1024×500 feature graphic, at least
-  2 phone screenshots (mobile screens M1–M6).
-- Privacy policy URL, Data safety form (account email, staff names, customer name/phone handled
-  for orders; encrypted in transit and at rest), content rating, target audience 18+.
-- For an internal-only release, Managed Google Play (private app) keeps the app off the public
-  store.
+Account registration (personal vs company, D-U-N-S, fees), store listing, testers, and the
+production release: see [PLAY-STORE-RELEASE.md](PLAY-STORE-RELEASE.md) (Bahasa Indonesia).
