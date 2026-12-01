@@ -4,7 +4,7 @@
 import type { Api } from '../lib/api'
 import type {
   Availability, Booking, BookingCreated, CartLine, ChatMenuItem, ChatPage, ChatQuote, ChatSession, OrderCreated,
-  OrderOverview, OrderStatus, RecommendationCard, Scope,
+  OrderOverview, OrderStatus, RecommendationCard, Scope, TableBill,
 } from './types'
 
 interface RawPage {
@@ -15,6 +15,8 @@ interface RawPage {
   delivery_fee?: number
   agent_enabled: boolean
   privacy_notice: ChatPage['privacy_notice']
+  table_qr_flow?: ChatPage['table_qr_flow']
+  takeaway_available?: boolean
 }
 
 export interface OrderBody {
@@ -55,6 +57,8 @@ export function chatApi(api: Api, scope: Scope, session: string) {
         delivery_fee: raw.delivery_fee ?? 0,
         agent_enabled: raw.agent_enabled,
         privacy_notice: raw.privacy_notice,
+        table_qr_flow: scope.kind === 't' ? raw.table_qr_flow ?? 'pay_first' : 'pay_first',
+        takeaway_available: raw.takeaway_available ?? raw.web_ordering,
       }
     },
     menu: () => api.get<ChatMenuItem[]>(`${base}/menu`, h),
@@ -70,6 +74,8 @@ export function chatApi(api: Api, scope: Scope, session: string) {
     qris: (id: string, key: string) => api.blob(`${base}/orders/${id}/qris`, 'image/*', orderKey(key)),
     claim: (id: string, key: string) =>
       api.post<OrderStatus>(`${base}/orders/${id}/payment-claim`, {}, orderKey(key)),
+    /** C7c (table QR only): the table's open bill, readable with the key of an accepted order. */
+    bill: (key: string) => api.get<TableBill>(`${base}/bill`, orderKey(key)),
     cancelOrder: (id: string, key: string) => api.post<OrderStatus>(`${base}/orders/${id}/cancel`, {}, orderKey(key)),
     ordersStatus: (orders: { order_id: string; key: string }[]) =>
       api.post<OrderOverview[]>(`${base}/orders/status`, { orders }, h),

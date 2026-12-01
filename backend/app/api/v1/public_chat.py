@@ -206,6 +206,9 @@ class OrderOverview(BaseModel):
     payment_status: str
     total: int
     created_at: datetime
+    flow: Literal["pay_first", "open_bill"] = Field(
+        default="pay_first", description="open_bill: a table QR order on the table's bill"
+    )
 
 
 class WebOrderCreated(BaseModel):

@@ -418,6 +418,90 @@ describe('C8 table order', () => {
   })
 })
 
+describe('C8b / C7b / C7c table QR on the open bill (PRD v0.24)', () => {
+  const PAGE_BILL = { ...PAGE_T, table_qr_flow: 'open_bill', takeaway_available: false }
+  const saved = '#order=ord-1&key=' + 'k'.repeat(40) + '&no=%23A-1061'
+  const waiting = (over: Partial<OrderStatus> = {}) => status({ order_no: '#A-1061', fulfillment: 'dine_in', status: 'pending_acceptance',
+    flow: 'open_bill', on_bill: false, accepted_at: null, subtotal: 44000, pb1_amount: 4400, total: 48400,
+    items: [{ name: 'Americano', quantity: 2, addons: [], note: null, line_total: 44000 }],
+    events: [{ status: 'pending_acceptance', at: '2026-11-21T05:41:00Z' }], ...over })
+
+  it('greets with "bayar di kasir", hides Bawa pulang without QRIS, and sends with Kirim pesanan', async () => {
+    const user = userEvent.setup()
+    const { api } = renderChat({
+      [`GET ${T}`]: PAGE_BILL,
+      [`GET ${T}/chat-session`]: { ...SESSION, step: 'cart', cart: { lines: [{ product_id: 'p-americano', quantity: 2, addon_option_ids: [], note: null }] } },
+      [`POST ${T}/quote`]: { ...QUOTE, subtotal: 44000, pb1_amount: 4400, total: 48400 },
+      [`POST ${T}/orders`]: { order_id: 'ord-1', access_key: 'echo', order_no: '#A-1061', status: 'pending_acceptance',
+        payment_status: 'unpaid', subtotal: 44000, pb1_amount: 4400, delivery_fee: 0, total: 48400, pay_by: '2026-11-21T05:56:00Z', flow: 'open_bill' },
+      [`GET ${T}/orders/ord-1`]: waiting(),
+    }, 't')
+    expect(await screen.findByText('Pesanan untuk makan di sini ya.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '🛍 Bawa pulang' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '🍽 Makan di sini' }))
+    await user.type(screen.getByLabelText(/Nama untuk dipanggil staf/), 'Rina')
+    await user.click(screen.getByRole('button', { name: 'Lanjut ke ringkasan' }))
+    expect(await screen.findByText('Makan di sini · Meja 05 · a.n. Rina')).toBeInTheDocument()
+    expect(await screen.findByText('Subtotal Rp 44.000 · masuk bill Meja 05')).toBeInTheDocument()
+    expect(screen.getByText('🧾 Bayar di kasir setelah selesai — tidak perlu bayar sekarang')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: /Kirim pesanan · Rp 44.000/ }))
+    await waitFor(() => expect(vi.mocked(api.post).mock.calls.some(([p]) => p === `${T}/orders`)).toBe(true))
+    const call = vi.mocked(api.post).mock.calls.find(([p]) => p === `${T}/orders`)!
+    expect(call[1]).toMatchObject({ fulfillment: 'dine_in', customer_name: 'Rina' })
+    expect(await screen.findByText(/Menunggu staf menerima pesananmu/)).toBeInTheDocument()
+    expect(screen.queryByText('Saya sudah bayar')).not.toBeInTheDocument()
+    expect(screen.queryByAltText('QRIS outlet')).not.toBeInTheDocument()
+  })
+
+  it('the greeting says the order goes on the table bill', async () => {
+    renderChat({ [`GET ${T}`]: PAGE_BILL }, 't')
+    expect(await screen.findByText(/staf cek dulu lalu pesanan masuk bill meja\. Bayar di kasir setelah selesai makan\./)).toBeInTheDocument()
+  })
+
+  it('can be cancelled until staff accept it', async () => {
+    const user = userEvent.setup()
+    const { api } = renderChat({
+      [`GET ${T}`]: PAGE_BILL,
+      [`GET ${T}/orders/ord-1`]: waiting(),
+      [`POST ${T}/orders/ord-1/cancel`]: waiting({ status: 'cancelled', cancel_reason: 'Dibatalkan pelanggan dari web chat' }),
+    }, 't', memoryLocation(saved))
+    expect(await screen.findByText('Pesanan #A-1061')).toBeInTheDocument()
+    expect(screen.getByText(/Makan di sini · Meja 05 · 2 item · Rp 44.000 · masuk bill/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Batalkan pesanan' }))
+    await waitFor(() => expect(api.calls).toContainEqual(['POST', `${T}/orders/ord-1/cancel`, {}]))
+    expect(await screen.findByText('Pesanan #A-1061 sudah dibatalkan.')).toBeInTheDocument()
+  })
+
+  it('accepted: the timeline says it is on the bill and the table bill is shown (C7c)', async () => {
+    renderChat({
+      [`GET ${T}`]: PAGE_BILL,
+      [`GET ${T}/orders/ord-1`]: waiting({ status: 'preparing', on_bill: true, accepted_at: '2026-11-21T05:43:00Z',
+        events: [{ status: 'pending_acceptance', at: '2026-11-21T05:41:00Z' }, { status: 'confirmed', at: '2026-11-21T05:43:00Z' },
+          { status: 'preparing', at: '2026-11-21T05:44:00Z' }] }),
+      [`GET ${T}/bill`]: { status: 'open', opened_at: '2026-11-21T05:30:00Z', order_count: 2, timezone: 'Asia/Jakarta',
+        items: [{ name: 'Americano', quantity: 2, addons: [], line_total: 44000 }, { name: 'Nasi Goreng', quantity: 1, addons: ['Telur'], line_total: 38000 }],
+        subtotal: 82000, pb1_amount: 8200, total: 90200, paid_amount: 0, remaining: 90200 },
+    }, 't', memoryLocation(saved))
+    const timeline = await screen.findByRole('list', { name: 'Status pesanan' })
+    expect(within(timeline).getByText('Diterima staf · masuk bill')).toBeInTheDocument()
+    expect(within(timeline).getByText('Diantar · bayar di kasir saat selesai')).toBeInTheDocument()
+    expect(await screen.findByText('🧾 Bill Meja 05')).toBeInTheDocument()
+    const items = screen.getByRole('list', { name: 'Isi bill meja' })
+    expect(within(items).getByText('1× Nasi Goreng + Telur')).toBeInTheDocument()
+    expect(screen.getAllByText('Rp 90.200')).toHaveLength(2)
+    expect(screen.getByText(/Bayar di kasir setelah selesai \(cash atau QRIS\)/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Batalkan pesanan' })).not.toBeInTheDocument()
+  })
+
+  it('rejected by staff: the reason in plain words', async () => {
+    renderChat({
+      [`GET ${T}`]: PAGE_BILL,
+      [`GET ${T}/orders/ord-1`]: waiting({ status: 'cancelled', reject_reason: 'Meja 05 sedang kosong' }),
+    }, 't', memoryLocation(saved))
+    expect(await screen.findByText(/tidak bisa kami terima \(alasan staf: "Meja 05 sedang kosong"\)/)).toBeInTheDocument()
+  })
+})
+
 describe('C7 status', () => {
   const saved = '#order=ord-1&key=' + 'k'.repeat(40) + '&no=%23A-1050'
 

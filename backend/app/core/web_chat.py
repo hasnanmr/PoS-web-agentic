@@ -441,8 +441,8 @@ async def orders_overview(
         await cur.execute(
             "select o.id as order_id, ou.order_prefix, o.order_no, o.type::text as fulfillment,"
             " o.status::text as status, o.payment_status::text as payment_status, o.total,"
-            " o.created_at from app.orders o join app.outlets ou on ou.id = o.outlet_id"
-            " where o.id = %s",
+            " o.created_at, o.payment_mode::text as flow"
+            " from app.orders o join app.outlets ou on ou.id = o.outlet_id where o.id = %s",
             (order_id,),
         )
         row = await cur.fetchone()
