@@ -26,7 +26,7 @@ import { BookedCard, BookingFlow, MyBookings, type BookingPreset, type Person } 
 import { friendly, isRetryable } from './copy'
 import { cartTotal, describeLine, lineUnitPrice } from './cart'
 import {
-  AddonPicker, CartCard, DetailsForm, FulfillmentChoice, MenuCards, NotePrompt, SummaryCard, TableChoice, type Details,
+  CartCard, DetailsForm, FulfillmentChoice, MenuCards, MenuSheet, SummaryCard, TableChoice, type Details,
 } from './OrderSteps'
 import { MyOrders, PayCard, StatusCard } from './PayStatus'
 import { isActive, useObjectUrl } from './status'
@@ -46,8 +46,6 @@ type Step =
   // quiet: the customer is talking to the agent, so the menu / Rekomendasi cards are not drawn
   // again under every reply (they come back with Pesan / Rekomendasi or Menu utama).
   | { name: 'menu'; quiet?: boolean }
-  | { name: 'addons'; item: ChatMenuItem }
-  | { name: 'note'; item: ChatMenuItem; optionIds: string[] }
   | { name: 'cart' }
   | { name: 'details' }
   | { name: 'summary' }
@@ -92,6 +90,7 @@ const windowHash: HashLocation = {
 }
 
 const POLL_MS = 5000
+// 'addons' / 'note' were the bubble add-on steps before the C3 sheet; old sessions still resume.
 const RESUME_STEPS = new Set(['menu', 'addons', 'note', 'cart', 'details', 'summary'])
 
 const SHORT_STATUS: Record<string, string> = {
@@ -113,6 +112,8 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
   const [menu, setMenu] = useState<ChatMenuItem[]>([])
   const [load, setLoad] = useState<'loading' | 'ready' | 'invalid' | 'error'>('loading')
   const [step, setStep] = useState<Step>({ name: 'main' })
+  // C3 / C3b: the sheet detail menu open over the current step (null = closed).
+  const [sheet, setSheet] = useState<ChatMenuItem | null>(null)
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [cart, setCart] = useState<CartLine[]>([])
   const [fulfillment, setFulfillment] = useState<'pickup' | 'delivery' | null>(null)
@@ -209,7 +210,7 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
   }, [start])
 
   // Keep the server's chat session (step + cart, no personal data) in step with the screen.
-  const stepName = step.name === 'addons' ? `addons:${step.item.product_id}` : step.name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
+  const stepName = sheet ? `addons:${sheet.product_id}` : step.name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
   useEffect(() => {
     if (!restored.current) return
     const timer = window.setTimeout(() => {
@@ -253,6 +254,7 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
   const myOrders = orders.length > 0 ? overview : []
 
   function mainMenu() {
+    setSheet(null)
     setMsgs([])
     location.write('')
     setStep({ name: 'main' })
@@ -263,25 +265,34 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
     setStep(next)
   }
 
-  // C2 → C3 → note → cart ----------------------------------------------------------------------------
+  // C2 → C3 sheet → cart -------------------------------------------------------------------------------
   function startAdd(item: ChatMenuItem) {
     if (item.sold_out) return
-    if (item.addon_groups.length > 0) go(`+ Tambah · ${item.name}`, { name: 'addons', item })
-    else go(`+ Tambah · ${item.name}`, { name: 'note', item, optionIds: [] })
+    setSheet(item)
   }
 
-  function addLine(item: ChatMenuItem, optionIds: string[], note: string | null) {
+  function addLine(item: ChatMenuItem, optionIds: string[], note: string | null, quantity = 1) {
     const sorted = [...optionIds].sort()
     setCart((c) => {
       const same = c.findIndex((l) => l.product_id === item.product_id && l.note === note
         && [...l.addon_option_ids].sort().join() === sorted.join())
-      if (same >= 0) return c.map((l, i) => (i === same ? { ...l, quantity: l.quantity + 1 } : l))
-      return [...c, { product_id: item.product_id, quantity: 1, addon_option_ids: sorted, note }]
+      if (same >= 0) return c.map((l, i) => (i === same ? { ...l, quantity: Math.min(99, l.quantity + quantity) } : l))
+      return [...c, { product_id: item.product_id, quantity, addon_option_ids: sorted, note }]
     })
-    const line = { product_id: item.product_id, quantity: 1, addon_option_ids: sorted, note }
-    say('ok', `✓ Masuk keranjang: ${describeLine(item, line)} — ${formatRupiah(lineUnitPrice(item, sorted))}`)
+    const line = { product_id: item.product_id, quantity, addon_option_ids: sorted, note }
+    say('ok', `✓ Masuk keranjang: ${describeLine(item, line)} — ${formatRupiah(lineUnitPrice(item, sorted) * quantity)}`)
+    setSheet(null)
     setStep({ name: 'menu' })
   }
+
+  // C2 stepper "− n +": + adds one more of the item's latest line (same choices & note), − takes one off it.
+  function stepItem(item: ChatMenuItem, delta: 1 | -1) {
+    const index = cart.findLastIndex((l) => l.product_id === item.product_id)
+    if (index < 0) { if (delta > 0) startAdd(item); return }
+    setQuantity(index, cart[index].quantity + delta)
+  }
+
+  const closeSheet = useCallback(() => setSheet(null), [])
 
   function setQuantity(index: number, quantity: number) {
     setCart((c) => (quantity <= 0 ? c.filter((_, i) => i !== index) : c.map((l, i) => (i === index ? { ...l, quantity: Math.min(99, quantity) } : l))))
@@ -302,11 +313,6 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
   // Text box ---------------------------------------------------------------------------------------------
   function onText(text: string) {
     if (text.trim().toLowerCase() === 'menu') { mainMenu(); return }
-    if (step.name === 'note') {
-      say('me', text)
-      addLine(step.item, step.optionIds, text.slice(0, 200))
-      return
-    }
     // C5 "Ketik alamat…": on the delivery details step the text box fills the address.
     if (step.name === 'details' && scope.kind === 'o' && fulfillment === 'delivery') {
       say('me', text)
@@ -348,7 +354,7 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
     agentBusy.current = true
     if ((step.name === 'menu' || step.name === 'recs') && !step.quiet) setStep({ ...step, quiet: true })
     const context: AgentContext = step.name === 'recs' ? 'recommend' : step.name === 'book' ? 'book'
-      : ['menu', 'addons', 'cart', 'details', 'summary'].includes(step.name) ? 'order' : 'auto'
+      : ['menu', 'cart', 'details', 'summary'].includes(step.name) ? 'order' : 'auto'
     moveOn()
     say('me', text)
     const id = nextId.current++
@@ -419,8 +425,7 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
     <ChatHeader initials={page.outlet.short_name} title={outletName}
       subtitle={page.table ? `${tableLabel(page.table.name)} · ${page.table.area ? `${page.table.area} · ` : ''}dine-in` : outletSubtitle(page)} />
   )
-  const placeholder = step.name === 'note' ? 'Tulis catatan…'
-    : step.name === 'details' && mode === 'delivery' ? 'Ketik alamat…'
+  const placeholder = step.name === 'details' && mode === 'delivery' ? 'Ketik alamat…'
     : page.agent_enabled && step.name === 'recs' ? 'Ceritakan seleramu…'
       : page.agent_enabled && step.name === 'menu' ? 'Tulis pesananmu…'
         : step.name === 'main' || step.name === 'menu' ? 'Ketik pesanan atau "menu"…' : 'Ketik "menu"…'
@@ -475,14 +480,7 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
       )}
       {step.name === 'menu' && !step.quiet && (
         <MenuCards outletName={outletName} menu={menu} cart={cart} webOrdering={page.web_ordering}
-          canBook={scope.kind === 'o' && page.reservations_enabled} onAdd={startAdd} />
-      )}
-      {step.name === 'addons' && (
-        <AddonPicker item={step.item} onDone={(ids, note) => addLine(step.item, ids, note)} />
-      )}
-      {step.name === 'note' && (
-        <NotePrompt onSkip={() => { say('me', 'Tanpa catatan'); addLine(step.item, step.optionIds, null) }}
-          onNote={(note) => { say('me', note); addLine(step.item, step.optionIds, note) }} />
+          canBook={scope.kind === 'o' && page.reservations_enabled} onAdd={startAdd} onStep={stepItem} />
       )}
       {step.name === 'recs' && !step.quiet && (
         <Recommendations chat={chat} byId={byId} webOrdering={page.web_ordering} agent={page.agent_enabled} onAdd={startAdd} />
@@ -583,6 +581,11 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
       bottom={<BottomBar placeholder={placeholder} onMainMenu={mainMenu} onSend={onText} />}>
       {/* One keyed list, so a bubble keeps its state when the card moves past it. */}
       {[...msgs.slice(0, cut).map(bubble), <Fragment key="step">{card}</Fragment>, ...msgs.slice(cut).map(bubble)]}
+      {/* C3 / C3b: an overlay over the chat, not a step in it. */}
+      {sheet && page.web_ordering && (
+        <MenuSheet key={sheet.product_id} item={sheet} onClose={closeSheet}
+          onAdd={(ids, note, quantity) => addLine(sheet, ids, note, quantity)} />
+      )}
     </Shell>
   )
 }
