@@ -170,7 +170,7 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
 - **Acceptance criteria:**
   - QR membuka web chat untuk meja itu (`/t/<token>`); token acak dan unik per meja, bukan nomor meja.
   - Pelanggan mengisi nama untuk dipanggil staf; no HP tidak diminta.
-  - Order diberi channel `web_table`, tipe dine-in, meja yang benar, dan selalu bayar dulu (US-062), juga di outlet open bill; order web tidak pernah masuk open bill meja.
+  - Order diberi channel `web_table`, tipe dine-in, meja yang benar, dan bayar dulu (US-062), juga di outlet open bill; order web tidak masuk open bill meja — kecuali owner mengatur "Order QR meja: Masuk open bill" (US-067).
   - Mengirim keranjang yang sama dua kali (double tap, retry) hanya membuat satu order.
   - Outlet tanpa QRIS statis menampilkan menu tanpa tombol tambah dengan catatan "Pesan di kasir" (dari QR meja maupun link outlet); reservasi tetap bisa.
 - **Traceability:** FR2.7, FR2.13, AC2.8, AC2.15–AC2.17 · wireframe Q1–Q5 (perlu digambar ulang sebagai web chat) · issue #44
@@ -285,9 +285,9 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
 
 - **Fase/Prioritas:** MVP / P0
 - **Acceptance criteria:**
-  - Outlet dapat diatur ke mode `pay first` atau `open bill`; mode ini hanya berlaku untuk order dari counter, karena order web chat selalu bayar dulu.
+  - Outlet dapat diatur ke mode `pay first` atau `open bill`; mode ini berlaku untuk order dari counter. Order web chat bayar dulu, kecuali order QR meja makan di sini saat owner memilih "Order QR meja: Masuk open bill" (US-067).
   - Meja/guest hanya boleh memiliki satu open bill.
-  - Order counter berikutnya untuk meja atau tamu yang sama bergabung ke bill yang sama; order web chat dari QR meja tidak pernah masuk bill.
+  - Order counter berikutnya untuk meja atau tamu yang sama bergabung ke bill yang sama; order web chat dari QR meja hanya masuk bill setelah diterima staf bila setting US-067 aktif.
   - Bill menampilkan item, total berjalan, dan durasi terbuka.
   - Bill ditutup dengan satu pembayaran penuh, atau di-split per item (US-064); saat lunas semua order menjadi completed dan sale masuk ledger. PB1 dihitung sekali dari subtotal bill.
   - Jika mode outlet berubah, order baru mengikuti mode baru, sedangkan order yang sudah dibuat mempertahankan flow asalnya.
@@ -309,7 +309,7 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
   - Selama bill terbuka, bagian lunas bisa dibatalkan dengan alasan wajib: entri refund, audit log, item kembali belum lunas. Order yang punya item lunas tidak bisa dibatalkan sebelum bagiannya dibatalkan.
   - Order baru tetap bisa masuk bill dan menambah sisa; daftar open bill menampilkan total dan sisa. "Tutup bill & bayar" setelah ada bagian lunas menagih tepat sisanya.
   - Saat item terakhir lunas, semua order completed dan bill tertutup. Tombol mengikuti `allowed_actions` dari server.
-  - Web chat pelanggan tidak punya split (tidak menampilkan bill).
+  - Web chat pelanggan tidak punya split; bila bill meja ditampilkan (US-067), chat hanya menampilkan sudah dibayar dan sisa.
 - **Traceability:** FR10.6, FR10.9, FR11.4–FR11.6, AC10.8, AC10.11–AC10.15 · wireframe S5, S5a, S5b, S5c, M3, M3a, M3b · issue #42
 
 ### US-021 — Membatalkan dan membalik order
@@ -689,6 +689,21 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
   - Booking dibuat hanya saat pelanggan menekan `Konfirmasi booking`, lewat fungsi booking yang sama; batas party dan batas 2 booking tetap berlaku.
   - AI gagal atau lebih dari 30 detik → chat lanjut ke alur tombol reservasi.
 - **Traceability:** FR9.9, FR6.3, FR6.6, AC9.13, AC6.4 · wireframe C15
+
+### US-067 — Pesanan QR meja masuk open bill (staf terima dulu)
+
+**Sebagai** owner outlet open bill, **saya ingin** pesanan dari QR meja masuk ke bill meja setelah diterima staf, dan pelanggan bisa melihat bill mejanya, **sehingga** tamu dine-in bisa pesan berkali-kali dari HP lalu bayar sekali di kasir.
+
+- **Fase/Prioritas:** MVP / P0
+- **Acceptance criteria:**
+  - Di O3, pilihan "Order QR meja" (Bayar dulu via QRIS / Masuk open bill · staf terima dulu) hanya muncul dan berlaku saat mode pembayaran dine-in = open bill; default bayar dulu; perubahan berlaku untuk order baru; owner saja.
+  - Dengan setting aktif, pelanggan makan di sini menekan "Kirim pesanan" (tanpa langkah QRIS); order berstatus `pending_acceptance`, stok dipotong, belum masuk bill dan belum ke dapur; double tap = satu order.
+  - Staf melihat order di kolom "Perlu diterima" (S2, M1). Terima → masuk open bill meja (bill dibuka bila belum ada; satu meja satu bill), status `confirmed`, lalu alur open bill biasa. Tolak → alasan wajib, order batal, stok kembali, alasan tampil di chat.
+  - Pelanggan bisa membatalkan sampai order diterima. Tidak diterima dalam batas waktu outlet → batal otomatis.
+  - HP yang punya pesanan QR yang sudah diterima di bill itu dapat melihat bill meja selama bill buka: semua item (dari kasir dan QR), subtotal, PB1, total, sudah dibayar, sisa; tanpa nama pemesan dan tanpa tombol bayar. HP lain yang memindai QR tidak bisa melihat bill.
+  - Bawa pulang dari QR meja dan semua order link outlet tetap bayar dulu. Outlet tanpa QRIS tetap bisa menerima pesanan makan di sini dari QR.
+  - Tombol staf mengikuti `allowed_actions` dari server; semua aksi tercatat (aktor, waktu).
+- **Traceability:** FR10.8, FR10.10, FR2.13–FR2.15, AC10.16–AC10.21 · wireframe C8b, C7b, C7c, S2b, O3
 
 ### US-066 — Membatasi lingkup agent AI
 

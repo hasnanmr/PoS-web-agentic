@@ -35,6 +35,7 @@ Decisions recorded from the product owner on 2026-11-17:
 | Tipe order | `order_type` | `delivery`, `pickup` (online); `dine_in`, `takeaway` (counter, table). |
 | Open bill | `bill` | A running bill for a table or guest name at open-bill outlets; paid in full once. |
 | Mode pembayaran dine-in | `payment_mode` | Outlet setting: `pay_first` or `open_bill`. Online orders are always pay first. |
+| Order QR meja | `table_qr_mode` | Outlet setting (PRD v0.24, FR10.10): `pay_first` (default) or `open_bill`. Applies only while `payment_mode = open_bill`, and only to dine-in `web_table` orders: `open_bill` makes them wait for staff acceptance (`pending_acceptance`) and then join the table's bill. |
 | Bukti bayar | `payment_proof` | Customer's QRIS payment screenshot, reviewed by staff. |
 | Cash drawer | `cash_drawer` | A physical cash drawer at an outlet (e.g. "Kasir depan", "Bar"; shown as "Drawer 1 · Kasir depan"). Every outlet starts with one. |
 | Shift kasir | `cashier_shift` | Period a drawer is in use: starting cash → blind count. Not staff scheduling. |
@@ -88,9 +89,10 @@ Enum values are lower snake case in the database and API; UI labels are Bahasa I
 | `tenant_type` | `restaurant`, `cafe` | `dropshipper` added in Phase 3 (T-097). |
 | `user_role` | `owner`, `staff` | Stored role. The `app_role` JWT claim (T-113) is `owner`, `staff`, or `owner_pending` (invited owner, no tenant yet). |
 | `payment_mode` | `pay_first`, `open_bill` | Dine-in only. Online orders always pay first. |
-| `order_channel` | `web_online`, `web_table`, `counter`, `whatsapp_online`, `whatsapp_table` | FR2.8. `web_online` = web chat order from the outlet link `/o/<slug>` (pickup or delivery, name + phone); `web_table` = web chat order from a table QR `/t/<token>` (dine-in, or takeaway that still records the table). Both are always paid first with the outlet's static QRIS, never on an open bill, and carry a per-order access key. The WhatsApp values are reserved for Phase 3; no MVP flow creates them. |
+| `table_qr_mode` | `pay_first`, `open_bill` | Default `pay_first`. Effective only when `payment_mode = open_bill`; dine-in `web_table` orders only (takeaway stays pay first). |
+| `order_channel` | `web_online`, `web_table`, `counter`, `whatsapp_online`, `whatsapp_table` | FR2.8. `web_online` = web chat order from the outlet link `/o/<slug>` (pickup or delivery, name + phone); `web_table` = web chat order from a table QR `/t/<token>` (dine-in, or takeaway that still records the table). Both are paid first with the outlet's static QRIS, not on an open bill, and carry a per-order access key. Exception (PRD v0.24): a dine-in `web_table` order at an outlet with `payment_mode = open_bill` and `table_qr_mode = open_bill` starts at `pending_acceptance` and joins the table's bill when staff accept it. The WhatsApp values are reserved for Phase 3; no MVP flow creates them. |
 | `order_type` | `delivery`, `pickup`, `dine_in`, `takeaway` | Online: delivery/pickup. Table QR: dine_in/takeaway (C8 "Makan di sini" / "Bawa pulang"; a table QR takeaway keeps its `table_id` so staff know who ordered, but it does not occupy the table). Counter: dine_in/takeaway (a counter takeaway has no table). |
-| `order_status` | `pending_payment`, `confirmed`, `preparing`, `ready`, `out_for_delivery`, `served`, `completed`, `cancelled` | Flows in §5. |
+| `order_status` | `pending_payment`, `pending_acceptance`, `confirmed`, `preparing`, `ready`, `out_for_delivery`, `served`, `completed`, `cancelled` | Flows in §5. `pending_acceptance` (PRD v0.24): table QR order waiting for staff to accept it onto the open bill. |
 | `payment_status` | `unpaid`, `proof_submitted`, `paid`, `refunded` | `refunded` only through a reversal. |
 | `payment_method` | `cash`, `qris`, `transfer` (T-125) | Online orders: QRIS only. `transfer` only for supplier payments. |
 | `payment_proof_status` | `pending`, `accepted`, `rejected` | Rejection needs a reason. |
@@ -124,6 +126,7 @@ Allowed status transitions. Anything not listed is refused (AC10.1). `→ cancel
 | Online (pay first) | channel `web_online` (and Phase 3 `whatsapp_online`) | `pending_payment` → `confirmed` → `preparing` → `ready` → (`out_for_delivery` if delivery) → `completed` |
 | Dine-in, pay first | outlet `pay_first`, type `dine_in` | `pending_payment` → `confirmed` → `preparing` → `ready` → `completed` |
 | Dine-in, open bill | outlet `open_bill`, type `dine_in` | `confirmed` → `preparing` → `ready` → `served` → `completed` (when the bill is paid) |
+| Table QR on open bill (PRD v0.24, FR10.10) | channel `web_table`, type `dine_in`, outlet `open_bill` + `table_qr_mode = open_bill` | `pending_acceptance` → `confirmed` (staff accept: joins the table's open bill, opening one if needed) → `preparing` → `ready` → `served` → `completed` (when the bill is paid). Reject (reason required), customer cancel (until accepted) or timeout → `cancelled`, stock returned. |
 | Takeaway (counter or table QR) | type `takeaway` | `confirmed` → `preparing` → `ready` → `completed` (only once paid). A table QR takeaway (channel `web_table`) starts at `pending_payment` and is `confirmed` by the payment, like every web order. |
 
 Rules:
@@ -133,9 +136,11 @@ Rules:
 3. No order can become `completed` while `payment_status` ≠ `paid`.
 4. Payment status: `unpaid` → `proof_submitted` (screenshot received; pauses the unpaid timer) → `paid` (staff confirmed in the merchant account) → `refunded` (reversal only).
 5. Rejecting a proof (reason required) cancels the order immediately; payment stays `unpaid`; stock returns with a `sale_reversal` movement; no ledger entry.
-6. Unpaid pay-first orders are cancelled after the outlet's `unpaid_timeout_minutes`, unless a proof was submitted.
+6. Unpaid pay-first orders are cancelled after the outlet's `unpaid_timeout_minutes`, unless a proof was submitted. `pending_acceptance` orders not accepted within the same limit are cancelled too.
 7. Reversing a paid order requires a reason, posts a `refund` ledger entry, and returns stock (not yet prepared) or records `waste` (already prepared). The money is returned outside the system.
 8. Every status change writes an `order_event` with old/new status, actor, time, and reason when required.
+9. A `pending_acceptance` order is never on a bill and can't move to `preparing`; only `accept_into_bill` (staff) moves it to `confirmed`. It counts for table occupancy (FR9.11) but not in the bill total.
+10. The table's bill is readable from the web chat only with the access key of an accepted order on that open bill (PRD v0.24, FR10.10): items, subtotal, PB1, total, paid, left; no names.
 
 ## 6. Stock rules
 
