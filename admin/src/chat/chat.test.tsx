@@ -119,7 +119,7 @@ describe('C1 / C8 main menu', () => {
 })
 
 describe('C2–C6 ordering from the outlet link', () => {
-  it('menu → required add-on → note → cart → pickup → details → summary → Pesan & bayar', async () => {
+  it('menu → sheet (required choice + note) → cart → pickup → details → summary → Pesan & bayar', async () => {
     const user = userEvent.setup()
     const { api, location } = renderChat({
       [`POST ${O}/quote`]: QUOTE,
@@ -134,13 +134,16 @@ describe('C2–C6 ordering from the outlet link', () => {
     expect(within(menu).queryByRole('button', { name: 'Tambah Croissant Butter' })).not.toBeInTheDocument()
     await user.click(within(menu).getByRole('button', { name: 'Tambah Es Kopi Susu Senja' }))
 
-    // AC2.3: the required group must be answered first.
-    expect(screen.getByRole('button', { name: /^Tambah ke keranjang/ })).toBeDisabled()
+    // C3 sheet. AC2.3: the required group must be answered first.
+    const sheet = screen.getByRole('dialog', { name: 'Es Kopi Susu Senja' })
+    expect(within(sheet).getByText('Wajib · pilih 1')).toBeInTheDocument()
+    expect(within(sheet).getByRole('button', { name: 'Pilih susu dulu' })).toBeDisabled()
     await user.click(screen.getByRole('radio', { name: /Oat milk/ }))
-    // Q2a: the kitchen note sits with the add-ons, not in the chat box.
+    // The kitchen note sits with the add-ons, not in the chat box.
     await user.type(screen.getByRole('textbox', { name: 'Catatan untuk dapur' }), 'kurang manis')
     await user.click(screen.getByRole('button', { name: 'Tambah ke keranjang · Rp 30.000' }))
     expect(await screen.findByText(/Masuk keranjang: 1× Es Kopi Susu Senja \(Oat milk\) · ✎ kurang manis — Rp 30.000/)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /3?1 item · Rp 30.000/ }))
     await user.click(await screen.findByRole('button', { name: /Ambil di outlet/ }))
@@ -217,16 +220,84 @@ describe('C2–C6 ordering from the outlet link', () => {
     expect(screen.queryByRole('button', { name: /^Tambah / })).not.toBeInTheDocument()
   })
 
-  it('the kitchen note is typed in the same bubble as "Tanpa catatan" (C3)', async () => {
+  it('C3b: a menu without add-ons opens the sheet with a placeholder, note and quantity', async () => {
     const user = userEvent.setup()
     renderChat({})
     await user.click(await screen.findByRole('button', { name: /Pesan$/ }))
     await user.click(await screen.findByRole('button', { name: 'Tambah Americano' }))
-    expect(screen.queryByRole('button', { name: 'Tambah dengan catatan' })).not.toBeInTheDocument()
-    await user.type(screen.getByRole('textbox', { name: 'Catatan untuk dapur' }), 'kurang manis')
-    expect(screen.queryByRole('button', { name: 'Tanpa catatan' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Tambah dengan catatan' }))
-    expect(await screen.findByText(/Masuk keranjang: 1× Americano · ✎ kurang manis/)).toBeInTheDocument()
+    const sheet = screen.getByRole('dialog', { name: 'Americano' })
+    expect(within(sheet).getByText(/Belum ada add-on untuk menu ini/)).toBeInTheDocument()
+    expect(within(sheet).queryByRole('checkbox')).not.toBeInTheDocument()
+    await user.type(within(sheet).getByRole('textbox', { name: 'Catatan untuk dapur' }), 'kurang manis')
+    await user.click(within(sheet).getByRole('button', { name: 'Tambah lagi Americano' }))
+    await user.click(within(sheet).getByRole('button', { name: 'Tambah ke keranjang · Rp 44.000' }))
+    expect(await screen.findByText(/Masuk keranjang: 2× Americano · ✎ kurang manis — Rp 44.000/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /2 item · Rp 44.000/ })).toBeInTheDocument()
+  })
+
+  it('C3: closing the sheet (✕, Escape, tap outside) leaves the cart as it was', async () => {
+    const user = userEvent.setup()
+    renderChat({})
+    await user.click(await screen.findByRole('button', { name: /Pesan$/ }))
+    await user.click(await screen.findByRole('button', { name: 'Tambah Es Kopi Susu Senja' }))
+    await user.click(screen.getByRole('radio', { name: /Oat milk/ }))
+    await user.click(screen.getByRole('button', { name: 'Tutup' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Tambah Es Kopi Susu Senja' }))
+    // A new sheet starts fresh: the required choice is empty again.
+    expect(screen.getByRole('radio', { name: /Oat milk/ })).toHaveAttribute('aria-checked', 'false')
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await user.click(screen.getByText('Americano'))
+    await user.click(screen.getByRole('button', { name: 'Tutup detail menu' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Masuk keranjang/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Lihat keranjang/ })).not.toBeInTheDocument()
+  })
+
+  it('C3: optional add-ons stop at "maks n" and sold-out options cannot be picked', async () => {
+    const user = userEvent.setup()
+    const CHICKEN: ChatMenuItem = {
+      ...KOPI, product_id: 'p-chicken', name: 'Italian Chicken', category: 'Makanan', description: null, price: 45000,
+      addon_groups: [
+        { id: 'g-ayam', name: 'Pilihan ayam', selection: 'single', is_required: true, options: [
+          { id: 'o-paha', name: 'Paha', price: 0, available: true }, { id: 'o-dada', name: 'Dada', price: 0, available: true }] },
+        { id: 'g-add', name: 'Add on', selection: 'multiple', is_required: false, max_select: 2, options: [
+          { id: 'o-jamur', name: 'Jamur', price: 5000, available: true }, { id: 'o-keju', name: 'Keju', price: 6000, available: true },
+          { id: 'o-ayam', name: 'Ayam', price: 10000, available: true }, { id: 'o-nasi', name: 'Nasi', price: 5000, available: false }] },
+      ],
+    }
+    renderChat({ [`GET ${O}/menu`]: [CHICKEN] })
+    await user.click(await screen.findByRole('button', { name: /Pesan$/ }))
+    await user.click(await screen.findByRole('button', { name: 'Tambah Italian Chicken' }))
+    expect(screen.getByRole('button', { name: 'Pilih ayam dulu' })).toBeDisabled()
+    expect(screen.getByText('Opsional · maks 2')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /Nasi · habis/ })).toBeDisabled()
+    await user.click(screen.getByRole('radio', { name: /Paha/ }))
+    await user.click(screen.getByRole('checkbox', { name: /Jamur/ }))
+    await user.click(screen.getByRole('checkbox', { name: /Keju/ }))
+    expect(screen.getByRole('checkbox', { name: /Ayam/ })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Tambah ke keranjang · Rp 56.000' }))
+    expect(await screen.findByText(/Masuk keranjang: 1× Italian Chicken \(Paha, Jamur, Keju\) — Rp 56.000/)).toBeInTheDocument()
+  })
+
+  it('C2: the card stepper adds one more of the latest line and takes it off again', async () => {
+    const user = userEvent.setup()
+    renderChat({})
+    await user.click(await screen.findByRole('button', { name: /Pesan$/ }))
+    await user.click(await screen.findByRole('button', { name: 'Tambah Es Kopi Susu Senja' }))
+    await user.click(screen.getByRole('radio', { name: /Oat milk/ }))
+    await user.click(screen.getByRole('button', { name: 'Tambah ke keranjang · Rp 30.000' }))
+    const stepper = await screen.findByRole('group', { name: 'Jumlah Es Kopi Susu Senja' })
+    expect(stepper).toHaveTextContent('1')
+    await user.click(within(stepper).getByRole('button', { name: 'Tambah lagi Es Kopi Susu Senja' }))
+    expect(stepper).toHaveTextContent('2')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /2 item · Rp 60.000/ })).toBeInTheDocument()
+    await user.click(within(stepper).getByRole('button', { name: 'Kurangi Es Kopi Susu Senja' }))
+    await user.click(within(screen.getByRole('group', { name: 'Jumlah Es Kopi Susu Senja' })).getByRole('button', { name: 'Kurangi Es Kopi Susu Senja' }))
+    expect(await screen.findByRole('button', { name: 'Tambah Es Kopi Susu Senja' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Lihat keranjang/ })).not.toBeInTheDocument()
   })
 
   it('each cart line has "✎ + Catatan" to write or change its note (Q3)', async () => {
@@ -234,10 +305,11 @@ describe('C2–C6 ordering from the outlet link', () => {
     renderChat({ [`POST ${O}/quote`]: QUOTE })
     await user.click(await screen.findByRole('button', { name: /Pesan$/ }))
     await user.click(await screen.findByRole('button', { name: 'Tambah Americano' }))
-    await user.click(screen.getByRole('button', { name: 'Tanpa catatan' }))
-    await user.click(await screen.findByRole('button', { name: 'Tambah lagi Americano' }))
+    await user.click(screen.getByRole('button', { name: 'Tambah ke keranjang · Rp 22.000' }))
+    // Tapping the card again opens a new sheet: another note makes a second line.
+    await user.click(within(await screen.findByRole('list', { name: 'Menu' })).getByText('Americano'))
     await user.type(screen.getByRole('textbox', { name: 'Catatan untuk dapur' }), 'tanpa es')
-    await user.click(screen.getByRole('button', { name: 'Tambah dengan catatan' }))
+    await user.click(screen.getByRole('button', { name: 'Tambah ke keranjang · Rp 22.000' }))
     await user.click(screen.getByRole('button', { name: /Lihat keranjang/ }))
     await user.click(await screen.findByRole('button', { name: 'Tambah catatan Americano' }))
     await user.type(screen.getByRole('textbox', { name: 'Catatan untuk dapur · Americano' }), 'kurang manis')
@@ -257,11 +329,11 @@ describe('C2–C6 ordering from the outlet link', () => {
     renderChat({})
     await user.click(await screen.findByRole('button', { name: /Pesan$/ }))
     await user.click(await screen.findByRole('button', { name: 'Tambah Americano' }))
-    await user.click(screen.getByRole('button', { name: 'Tanpa catatan' }))
+    await user.click(screen.getByRole('button', { name: 'Tambah ke keranjang · Rp 22.000' }))
     await user.type(screen.getByRole('textbox', { name: 'Ketik pesan' }), 'menu{Enter}')
     expect(await screen.findByText(/Mau ngapain hari ini\?/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Pesan$/ }))
-    expect(await screen.findByRole('button', { name: 'Tambah lagi Americano' })).toHaveTextContent('1 di keranjang')
+    expect(await screen.findByRole('group', { name: 'Jumlah Americano' })).toHaveTextContent('1')
   })
 })
 
@@ -423,7 +495,7 @@ describe('C9 AI / C14 / C15 agent', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('C9: streams the answer, shows cards, and + Tambah goes to the add-on step', async () => {
+  it('C9: streams the answer, shows cards, and + Tambah opens the sheet detail menu', async () => {
     const user = userEvent.setup()
     const fetchMock = stubAgent(sse([
       ['delta', { text: 'Cocok buat berdua: ' }],
@@ -442,7 +514,8 @@ describe('C9 AI / C14 / C15 agent', () => {
     expect(call.headers['X-Chat-Session'].length).toBeGreaterThan(10)
     const cards = screen.getByRole('list', { name: 'Rekomendasi asisten' })
     await user.click(within(cards).getByRole('button', { name: 'Tambah Es Kopi Susu Senja' }))
-    expect(await screen.findByText(/Pilih susu/)).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Es Kopi Susu Senja' })).toBeInTheDocument()
+    expect(screen.getByRole('radiogroup', { name: 'Pilih susu' })).toBeInTheDocument()
   })
 
   it('C7: typing while an order is in progress keeps the order card above the new chat', async () => {
@@ -488,7 +561,7 @@ describe('C9 AI / C14 / C15 agent', () => {
     await user.click(await screen.findByRole('button', { name: /Pesan$/ }))
     const menu = await screen.findByRole('list', { name: 'Menu' })
     await user.click(within(menu).getByRole('button', { name: 'Tambah Americano' }))
-    await user.click(await screen.findByRole('button', { name: 'Tanpa catatan' }))
+    await user.click(await screen.findByRole('button', { name: 'Tambah ke keranjang · Rp 22.000' }))
     const added = await screen.findByText(/Masuk keranjang: 1× Americano/)
     await user.click(screen.getByRole('button', { name: /1 item · Rp 22.000/ }))
     const pickup = await screen.findByRole('button', { name: /Ambil di outlet/ })
@@ -638,6 +711,8 @@ describe('C9 AI / C14 / C15 agent', () => {
     await user.click(within(cards).getByRole('button', { name: 'Tambah Es Kopi Susu Senja' }))
     await user.click(screen.getByRole('radio', { name: /Oat milk/ }))
     expect(screen.getByRole('textbox', { name: 'Catatan untuk dapur' })).toBeInTheDocument()
+    // The sheet sits over the chat: closing it brings the agent's quick replies back.
+    await user.click(screen.getByRole('button', { name: 'Tutup' }))
     await user.click(screen.getByRole('button', { name: '18:30' }))
     expect(await screen.findByText('Oke, jam 18:30.')).toBeInTheDocument()
     expect(sent(fetchMock, 1).body.text).toBe('18:30')
@@ -694,7 +769,7 @@ describe('C9 AI / C14 / C15 agent', () => {
 })
 
 describe('C3 add-on limits', () => {
-  it('"Tambahan · opsional, maks 2" stops a third choice', async () => {
+  it('"Tambahan · Opsional · maks 2" stops a third choice', async () => {
     const user = userEvent.setup()
     const roti: ChatMenuItem = { ...AMERICANO, product_id: 'p-roti', name: 'Roti Bakar', addon_groups: [{
       id: 'g-tambah', name: 'Tambahan', selection: 'multiple', is_required: false, max_select: 2,
@@ -703,7 +778,8 @@ describe('C3 add-on limits', () => {
     renderChat({ [`GET ${O}/menu`]: [roti] })
     await user.click(await screen.findByRole('button', { name: /Pesan/ }))
     await user.click(await screen.findByRole('button', { name: 'Tambah Roti Bakar' }))
-    expect(screen.getByText('Tambahan · opsional, maks 2')).toBeInTheDocument()
+    expect(screen.getByText('Tambahan')).toBeInTheDocument()
+    expect(screen.getByText('Opsional · maks 2')).toBeInTheDocument()
     await user.click(screen.getByRole('checkbox', { name: /Keju/ }))
     await user.click(screen.getByRole('checkbox', { name: /Cokelat/ }))
     expect(screen.getByRole('checkbox', { name: /Susu/ })).toBeDisabled()

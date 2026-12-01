@@ -1,9 +1,10 @@
-// Order steps of the web chat: C2 menu cards, C3 add-ons + kitchen note, C4 cart + pickup /
-// delivery + summary, C5 customer details + privacy notice (outlet link), C8 name (table QR).
+// Order steps of the web chat: C2 menu cards, C3/C3b sheet detail menu (choices, add-ons, kitchen
+// note, quantity), C4 cart + pickup / delivery + summary, C5 customer details + privacy notice
+// (outlet link), C8 name (table QR).
 // Canvas rules: required add-on groups must be answered before the item goes in the cart,
 // optional ones can be skipped; the kitchen note is per item; amounts in the summary come from
 // the server quote; nothing is ordered before "Pesan & bayar".
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { formatRupiah } from '../lib/format'
 import { Photo } from '../ui/Photo'
 import { addonNames, lineUnitPrice } from './cart'
@@ -12,8 +13,9 @@ import { Action, Bubble, Chip, Choice, Field, FromPhone, TextLink, inputClass } 
 
 // C2 ------------------------------------------------------------------------------------------------
 
-export function MenuCards({ outletName, menu, cart, webOrdering, canBook = false, onAdd }: {
-  outletName: string; menu: ChatMenuItem[]; cart: CartLine[]; webOrdering: boolean; canBook?: boolean; onAdd: (item: ChatMenuItem) => void
+export function MenuCards({ outletName, menu, cart, webOrdering, canBook = false, onAdd, onStep }: {
+  outletName: string; menu: ChatMenuItem[]; cart: CartLine[]; webOrdering: boolean; canBook?: boolean
+  onAdd: (item: ChatMenuItem) => void; onStep: (item: ChatMenuItem, delta: 1 | -1) => void
 }) {
   const [category, setCategory] = useState<string | null>(null)
   const categories = useMemo(() => [...new Set(menu.map((m) => m.category).filter((c): c is string => Boolean(c)))], [menu])
@@ -38,31 +40,34 @@ export function MenuCards({ outletName, menu, cart, webOrdering, canBook = false
       <ul className="space-y-2" aria-label="Menu">
         {shown.map((item) => {
           const count = inCart(item.product_id)
-          const hint = item.description || (item.addon_groups.length ? 'ada pilihan' : '')
+          const choices = item.addon_groups.length > 0
+          const hint = [item.description, choices ? 'ada pilihan' : ''].filter(Boolean).join(' · ')
+          const open = webOrdering && !item.sold_out
           return (
-            <li key={item.product_id}
-              className="flex items-center gap-3 rounded-xl border border-border bg-surface p-2.5">
+            // C2: tapping anywhere on the card opens the sheet too (a big target on a 360 px phone);
+            // "+ Tambah" / the stepper stay the accessible controls.
+            <li key={item.product_id} onClick={open ? () => onAdd(item) : undefined}
+              className={`flex items-center gap-3 rounded-xl border border-border bg-surface p-2.5 ${open ? 'cursor-pointer active:bg-page' : ''} ${item.sold_out ? 'opacity-60' : ''}`}>
               {item.photo_url ? (
                 <Photo src={item.photo_url} className="h-14 w-14 shrink-0 rounded-lg" />
               ) : (
-                <span aria-hidden="true" className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-page text-[20px]">☕</span>
+                <span aria-hidden="true" className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-page text-[20px]">🍽</span>
               )}
               <div className="min-w-0 flex-1 text-[13px]">
                 <p className="font-semibold">{item.name}</p>
-                {hint && <p className="truncate text-[11px] text-text-muted">{item.description && item.addon_groups.length ? `${item.description} · ada pilihan` : hint}</p>}
+                {hint && <p className="truncate text-[11px] text-text-muted">{hint}</p>}
                 <p className={item.sold_out ? 'text-[12px] text-text-muted' : 'font-semibold'}>{formatRupiah(item.price)}</p>
               </div>
               {item.sold_out ? (
                 <span className="shrink-0 rounded-full bg-danger-soft px-2 py-1 text-[11px] font-semibold text-danger">Habis</span>
               ) : webOrdering ? (
                 count > 0 ? (
-                  <button type="button" onClick={() => onAdd(item)} aria-label={`Tambah lagi ${item.name}`}
-                    className="shrink-0 rounded-lg bg-primary-soft px-2.5 py-1.5 text-[11px] font-semibold text-primary">
-                    {count} di keranjang
-                  </button>
+                  <div onClick={(e) => e.stopPropagation()}>
+                    <Stepper value={count} name={item.name} onMinus={() => onStep(item, -1)} onPlus={() => onStep(item, 1)} />
+                  </div>
                 ) : (
-                  <button type="button" onClick={() => onAdd(item)} aria-label={`Tambah ${item.name}`}
-                    className="shrink-0 rounded-lg border border-primary px-2.5 py-1.5 text-[12px] font-semibold text-primary">
+                  <button type="button" onClick={(e) => { e.stopPropagation(); onAdd(item) }} aria-label={`Tambah ${item.name}`}
+                    className="shrink-0 rounded-lg border border-primary px-2.5 py-1.5 text-[12px] font-semibold text-primary transition-opacity active:opacity-70">
                     + Tambah
                   </button>
                 )
@@ -75,16 +80,45 @@ export function MenuCards({ outletName, menu, cart, webOrdering, canBook = false
   )
 }
 
-// C3 ------------------------------------------------------------------------------------------------
+/** "− 2 +" (C2 card, C3 sheet footer). */
+export function Stepper({ value, name, min = 0, onMinus, onPlus, size = 'sm' }: {
+  value: number; name: string; min?: number; onMinus: () => void; onPlus: () => void; size?: 'sm' | 'md'
+}) {
+  const box = size === 'md' ? 'h-10 w-9 text-[18px]' : 'h-8 w-8 text-[16px]'
+  return (
+    <div className="flex shrink-0 items-center rounded-lg border border-primary bg-surface" role="group" aria-label={`Jumlah ${name}`}>
+      <button type="button" onClick={onMinus} disabled={value <= min} aria-label={`Kurangi ${name}`}
+        className={`${box} flex items-center justify-center font-semibold text-primary transition-opacity active:opacity-60 disabled:text-text-muted disabled:opacity-50`}>−</button>
+      <span className="min-w-6 text-center text-[13px] font-semibold" aria-live="polite">{value}</span>
+      <button type="button" onClick={onPlus} disabled={value >= 99} aria-label={`Tambah lagi ${name}`}
+        className={`${box} flex items-center justify-center font-semibold text-primary transition-opacity active:opacity-60 disabled:opacity-50`}>+</button>
+    </div>
+  )
+}
 
-export function AddonPicker({ item, onDone }: { item: ChatMenuItem; onDone: (optionIds: string[], note: string | null) => void }) {
+// C3 / C3b --------------------------------------------------------------------------------------------
+
+/** The sheet detail menu: slides up over the chat; closing it changes nothing in the cart. */
+export function MenuSheet({ item, onAdd, onClose }: {
+  item: ChatMenuItem
+  onAdd: (optionIds: string[], note: string | null, quantity: number) => void
+  onClose: () => void
+}) {
+  // A required group starts empty: the customer must answer it (AC2.3).
+  const [picked, setPicked] = useState<Record<string, string[]>>(() => Object.fromEntries(item.addon_groups.map((g) => [g.id, []])))
   const [note, setNote] = useState('')
-  const kitchenNote = () => note.trim().slice(0, 200) || null
-  const [picked, setPicked] = useState<Record<string, string[]>>(() => {
-    // A required single-choice group starts empty: the customer must answer it (AC2.3).
-    return Object.fromEntries(item.addon_groups.map((g) => [g.id, []]))
-  })
-  const missing = item.addon_groups.some((g) => g.is_required && (picked[g.id] ?? []).length === 0)
+  const [quantity, setQuantity] = useState(1)
+  const close = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    close.current?.focus({ preventScroll: true })
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const missing = item.addon_groups.find((g) => g.is_required && (picked[g.id] ?? []).length === 0)
+  const optionIds = Object.values(picked).flat()
+  const total = lineUnitPrice(item, optionIds) * quantity
   function toggle(groupId: string, optionId: string, single: boolean) {
     setPicked((p) => {
       const cur = p[groupId] ?? []
@@ -94,74 +128,98 @@ export function AddonPicker({ item, onDone }: { item: ChatMenuItem; onDone: (opt
       return max && cur.length >= max ? p : { ...p, [groupId]: [...cur, optionId] }
     })
   }
-  const requiredOnly = () => item.addon_groups.filter((g) => g.is_required).flatMap((g) => picked[g.id] ?? [])
-  return (
-    <div className="space-y-2">
-      {item.addon_groups.map((g) => {
-        const single = g.selection === 'single'
-        // C3: "Pilih susu · wajib, pilih 1", "Tambahan · opsional, maks 2".
-        const limit = single ? 'pilih 1' : g.max_select ? `maks ${g.max_select}` : ''
-        const full = !single && !!g.max_select && (picked[g.id] ?? []).length >= g.max_select
-        return (
-          <Bubble key={g.id}>
-            <p className="mb-2 font-semibold">
-              {g.name} · {[g.is_required ? 'wajib' : 'opsional', limit].filter(Boolean).join(', ')}
-            </p>
-            <div role={single ? 'radiogroup' : 'group'} aria-label={g.name} className="space-y-1.5">
-              {g.options.map((o) => {
-                const on = (picked[g.id] ?? []).includes(o.id)
-                const mark = single ? (on ? '✓ ' : '') : on ? '☑ ' : '☐ '
-                return (
-                  <button key={o.id} type="button" role={single ? 'radio' : 'checkbox'} aria-checked={on}
-                    disabled={!o.available || (full && !on)} onClick={() => toggle(g.id, o.id, single)}
-                    className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-[13px] disabled:opacity-40 ${
-                      on ? 'border-primary bg-primary-soft font-semibold text-primary' : 'border-primary/40 bg-surface text-primary'}`}>
-                    <span>{mark}{o.name}{!o.available ? ' · habis' : ''}</span>
-                    <span className="text-[12px] text-text-muted">+{formatRupiah(o.price)}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </Bubble>
-        )
-      })}
-      {/* Same bubble flow as Q2a: the kitchen note is chosen together with the add-ons. */}
-      <Bubble>
-        <label className="block">
-          <span className="mb-1 block font-semibold">Catatan untuk dapur (opsional)</span>
-          <input aria-label="Catatan untuk dapur" value={note} onChange={(e) => setNote(e.target.value)}
-            placeholder="Mis. kurang manis, tanpa es" maxLength={200} enterKeyHint="done" autoComplete="off"
-            className={inputClass} />
-        </label>
-        <p className="mt-1 text-[11px] text-text-muted">Untuk item ini saja. Item sama dengan catatan beda jadi baris terpisah.</p>
-      </Bubble>
-      <div className="grid max-w-[92%] grid-cols-[auto_1fr] gap-2">
-        <Action tone="quiet" disabled={missing} onClick={() => onDone(requiredOnly(), kitchenNote())}>Lewati</Action>
-        <Action disabled={missing} onClick={() => onDone(Object.values(picked).flat(), kitchenNote())}>
-          Tambah ke keranjang · {formatRupiah(lineUnitPrice(item, Object.values(picked).flat()))}
-        </Action>
-      </div>
-    </div>
-  )
-}
 
-// The note is typed in the same bubble as "Tanpa catatan" (owner request): customers did not see
-// that the bottom text box took the note.
-export function NotePrompt({ onSkip, onNote }: { onSkip: () => void; onNote: (note: string) => void }) {
-  const [note, setNote] = useState('')
-  const value = note.trim()
   return (
-    <Bubble>
-      <p>Catatan untuk dapur? (opsional, untuk item ini saja)</p>
-      <form className="mt-2 space-y-2" onSubmit={(e) => { e.preventDefault(); if (value) onNote(value) }}>
-        <input aria-label="Catatan untuk dapur" value={note} onChange={(e) => setNote(e.target.value)}
-          placeholder="Mis. kurang manis, tanpa es" maxLength={200} enterKeyHint="done" autoComplete="off"
-          className={inputClass} />
-        {value
-          ? <Action type="submit">Tambah dengan catatan</Action>
-          : <Choice className="text-center" onClick={onSkip}>Tanpa catatan</Choice>}
-      </form>
-    </Bubble>
+    <div className="fixed inset-0 z-30 mx-auto flex max-w-[480px] flex-col justify-end">
+      <button type="button" aria-label="Tutup detail menu" tabIndex={-1} onClick={onClose}
+        className="absolute inset-0 animate-fade-in bg-text/45" />
+      <section role="dialog" aria-modal="true" aria-label={item.name}
+        className="relative flex max-h-[88%] animate-sheet-in flex-col rounded-t-2xl bg-surface shadow-[0_-4px_16px_rgba(0,0,0,0.18)]">
+        <div className="flex justify-center pt-2"><span aria-hidden="true" className="h-1 w-10 rounded-full bg-border" /></div>
+        <div className="flex items-start gap-3 px-4 pt-2 pb-3">
+          {item.photo_url ? (
+            <Photo src={item.photo_url} className="h-16 w-16 shrink-0 rounded-xl" />
+          ) : (
+            <span aria-hidden="true" className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-page text-[24px]">🍽</span>
+          )}
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[16px] font-bold leading-tight">{item.name}</h2>
+            {item.description && <p className="mt-0.5 text-[11px] text-text-muted">{item.description}</p>}
+            <p className="mt-0.5 text-[13px] font-semibold">{formatRupiah(item.price)}</p>
+          </div>
+          <button ref={close} type="button" onClick={onClose} aria-label="Tutup"
+            className="-mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[16px] text-text-muted active:bg-page">✕</button>
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pb-3 text-[13px]">
+          {item.addon_groups.map((g) => {
+            const single = g.selection === 'single'
+            const limit = single ? 'pilih 1' : g.max_select ? `maks ${g.max_select}` : ''
+            const chosen = picked[g.id] ?? []
+            const full = !single && !!g.max_select && chosen.length >= g.max_select
+            return (
+              <fieldset key={g.id} className="space-y-1.5">
+                <legend className="mb-1.5 flex w-full items-center justify-between gap-2">
+                  <span className="font-semibold">{g.name}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                    g.is_required ? 'bg-danger-soft text-danger' : 'bg-page text-text-muted'}`}>
+                    {[g.is_required ? 'Wajib' : 'Opsional', limit].filter(Boolean).join(' · ')}
+                  </span>
+                </legend>
+                <div role={single ? 'radiogroup' : 'group'} aria-label={g.name} className="space-y-1.5">
+                  {g.options.map((o) => {
+                    const on = chosen.includes(o.id)
+                    return (
+                      <button key={o.id} type="button" role={single ? 'radio' : 'checkbox'} aria-checked={on}
+                        disabled={!o.available || (full && !on)} onClick={() => toggle(g.id, o.id, single)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left transition-colors disabled:opacity-45 ${
+                          on ? 'border-primary bg-primary-soft font-semibold text-primary' : 'border-border bg-surface text-text'}`}>
+                        <span className="flex items-center gap-2.5">
+                          <span aria-hidden="true" className={`flex h-4 w-4 shrink-0 items-center justify-center border text-[10px] text-white ${
+                            single ? 'rounded-full' : 'rounded'} ${on ? 'border-primary bg-primary' : 'border-text-muted bg-surface'}`}>
+                            {on ? (single ? '●' : '✓') : ''}
+                          </span>
+                          {o.name}{!o.available ? ' · habis' : ''}
+                        </span>
+                        <span className="shrink-0 text-[12px] font-normal text-text-muted">+{formatRupiah(o.price)}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </fieldset>
+            )
+          })}
+          {item.addon_groups.length === 0 && (
+            // C3b: a menu without add-ons still opens the sheet; the placeholder is text only.
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">Add on</span>
+                <span className="rounded-full bg-page px-2 py-0.5 text-[11px] font-semibold text-text-muted">Opsional</span>
+              </div>
+              <p className="rounded-lg border border-dashed border-border bg-page px-3 py-3 text-[12px] text-text-muted">
+                Belum ada add-on untuk menu ini. Mau request? Tulis di catatan ya.
+              </p>
+            </div>
+          )}
+          <label className="block">
+            <span className="mb-1.5 block font-semibold">Catatan untuk dapur (opsional)</span>
+            <input aria-label="Catatan untuk dapur" value={note} onChange={(e) => setNote(e.target.value)}
+              placeholder={item.addon_groups.length ? 'Mis. tanpa saus pedas, potong kecil' : 'Mis. kurang manis, tanpa es'}
+              maxLength={200} enterKeyHint="done" autoComplete="off" className={`${inputClass} py-2.5`} />
+            <span className="mt-1 block text-[11px] text-text-muted">Untuk item ini saja · maks 200 karakter.</span>
+          </label>
+        </div>
+
+        <div className="flex items-center gap-2.5 border-t border-border px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <Stepper size="md" value={quantity} min={1} name={item.name}
+            onMinus={() => setQuantity((q) => Math.max(1, q - 1))} onPlus={() => setQuantity((q) => Math.min(99, q + 1))} />
+          <Action tone="action" disabled={Boolean(missing)} className="py-3"
+            onClick={() => onAdd(optionIds, note.trim().slice(0, 200) || null, quantity)}>
+            {missing ? `Pilih ${missing.name.toLowerCase().replace(/^pilih(an)?\s+/, '')} dulu` : `Tambah ke keranjang · ${formatRupiah(total)}`}
+          </Action>
+        </div>
+      </section>
+    </div>
   )
 }
 

@@ -314,6 +314,12 @@ function ProductEditor({ productId, priceOutlet, onChanged, onDeleted, onError }
 
       <h3 className="mt-4 mb-2 text-[13px] font-semibold">Grup add-on</h3>
       <div className="space-y-2">
+        {/* O5 note: an item without groups says so; customers then see the C3b placeholder. */}
+        {p.addon_groups.length === 0 && editingGroup !== 'new' && (
+          <p className="rounded-md border border-dashed border-border px-2.5 py-2 text-[12px] text-text-muted">
+            Belum ada grup add-on. Pelanggan tetap bisa menulis catatan untuk dapur.
+          </p>
+        )}
         {p.addon_groups.map((g) => editingGroup !== 'new' && editingGroup?.id === g.id ? (
           <GroupEditor key={g.id} group={g} productId={productId} priceOutlet={priceOutlet}
             onDone={async (text) => { setEditingGroup(undefined); await detail.reload(); if (text) await onChanged(text) }}
@@ -432,7 +438,7 @@ function GroupEditor({ group, productId, priceOutlet, onDone, onError }: {
   return (
     <div className="space-y-2 rounded-md border border-primary p-2.5 text-[12px]">
       <div className="flex flex-wrap items-center gap-2">
-        <TextInput aria-label="Nama grup" placeholder="Ukuran" className="h-8 max-w-[180px]" value={name} onChange={(e) => setName(e.target.value)} />
+        <TextInput aria-label="Nama grup" placeholder="Mis. Pilihan ayam" className="h-8 max-w-[180px]" value={name} onChange={(e) => setName(e.target.value)} />
         <label className="flex items-center gap-1"><input type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} /> Required</label>
         <Select aria-label="Pilihan" className="h-8 w-auto" value={selection} onChange={(e) => setSelection(e.target.value as 'single' | 'multiple')}>
           <option value="single">pilih 1</option>
@@ -450,10 +456,10 @@ function GroupEditor({ group, productId, priceOutlet, onDone, onError }: {
       </div>
       {options.map((o, i) => (
         <div key={o.id ?? `new-${i}`} className="flex items-center gap-2">
-          <TextInput aria-label={`Opsi ${i + 1}`} placeholder="Regular" className="h-8 flex-1" value={o.name}
+          <TextInput aria-label={`Opsi ${i + 1}`} placeholder={i === 0 ? 'Mis. Paha' : 'Mis. Jamur'} className="h-8 flex-1" value={o.name}
             onChange={(e) => update(i, { name: e.target.value })} />
           <span className="text-text-muted">+Rp</span>
-          <TextInput aria-label={`Harga opsi ${i + 1}`} inputMode="numeric" placeholder="—" className="h-8 w-20" value={o.price}
+          <TextInput aria-label={`Harga opsi ${i + 1}`} inputMode="numeric" placeholder="mis. 5000" className="h-8 w-20" value={o.price}
             onChange={(e) => update(i, { price: e.target.value.replace(/\D/g, '') })} />
           <button type="button" aria-label={`Hapus opsi ${i + 1}`} className="text-text-muted hover:text-danger"
             onClick={() => setOptions(options.filter((_, j) => j !== i))}>✕</button>

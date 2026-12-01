@@ -136,6 +136,17 @@ describe('O5 Menu & Add-on', () => {
     expect(api.calls.find(([m, p]) => m === 'PATCH' && p === '/owner/products/p1')?.[2]).toMatchObject({
       tags: ['coffee', 'sweet'], is_owner_pick: true })
   })
+
+  it('an item without groups says so, and the new group form shows example placeholders', async () => {
+    const api = fakeApi({ 'GET /owner/products?price_outlet_id=o-dago': ROWS, 'GET /owner/products/p1': { ...DETAIL, addon_groups: [] } })
+    render(<MemoryRouter><WithSession session={fakeSession('owner', { api })}><MenuPage /></WithSession></MemoryRouter>)
+    expect(await screen.findByText(/Belum ada grup add-on/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '+ Tambah grup add-on' }))
+    expect(screen.queryByText(/Belum ada grup add-on/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Nama grup')).toHaveAttribute('placeholder', 'Mis. Pilihan ayam')
+    expect(screen.getByLabelText('Opsi 1')).toHaveAttribute('placeholder', 'Mis. Paha')
+    expect(screen.getByLabelText('Harga opsi 1')).toHaveAttribute('placeholder', 'mis. 5000')
+  })
 })
 
 describe('O5 Foto menu (T-132)', () => {
