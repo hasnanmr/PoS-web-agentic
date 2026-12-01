@@ -463,6 +463,43 @@ describe('C9 AI / C14 / C15 agent', () => {
     expect(loc.value).toBe('')
   })
 
+  const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+  it('typing on the main menu puts the message and the reply under the greeting, in order', async () => {
+    const user = userEvent.setup()
+    stubAgent(
+      sse([['final', { ...FINAL, reply_text: 'Halo! Mau pesan apa?' }]]),
+      sse([['final', { ...FINAL, reply_text: 'Es Kopi Susu Senja paling laris.' }]]),
+    )
+    renderChat({ [`GET ${O}`]: AGENT_O })
+    const greeting = await screen.findByText(/Selamat datang di Kopi Senja – Dago/)
+    await user.type(screen.getByRole('textbox'), 'halo{Enter}')
+    const reply1 = await screen.findByText('Halo! Mau pesan apa?')
+    await user.type(screen.getByRole('textbox'), 'yang paling laris apa?{Enter}')
+    const reply2 = await screen.findByText('Es Kopi Susu Senja paling laris.')
+    const seq = [greeting, screen.getByText('halo'), reply1, screen.getByText('yang paling laris apa?'), reply2]
+    seq.slice(1).forEach((node, i) => expect(before(seq[i], node)).toBe(true))
+  })
+
+  it('typing while the cart is open puts the chat under the cart card, not above it', async () => {
+    const user = userEvent.setup()
+    stubAgent(sse([['final', { ...FINAL, reply_text: 'Bisa diantar kok.' }]]))
+    renderChat({ [`GET ${O}`]: AGENT_O, [`POST ${O}/quote`]: QUOTE })
+    await user.click(await screen.findByRole('button', { name: /Pesan$/ }))
+    const menu = await screen.findByRole('list', { name: 'Menu' })
+    await user.click(within(menu).getByRole('button', { name: 'Tambah Americano' }))
+    await user.click(await screen.findByRole('button', { name: 'Tanpa catatan' }))
+    const added = await screen.findByText(/Masuk keranjang: 1× Americano/)
+    await user.click(screen.getByRole('button', { name: /1 item · Rp 22.000/ }))
+    const pickup = await screen.findByRole('button', { name: /Ambil di outlet/ })
+    await user.type(screen.getByRole('textbox'), 'bisa diantar?{Enter}')
+    const reply = await screen.findByText('Bisa diantar kok.')
+    const mine = screen.getByText('bisa diantar?')
+    expect(before(added, pickup)).toBe(true)
+    expect(before(pickup, mine)).toBe(true)
+    expect(before(mine, reply)).toBe(true)
+  })
+
   it('C14: the order draft becomes the cart; Pesan & bayar asks the details first', async () => {
     const user = userEvent.setup()
     stubAgent(sse([['final', { ...FINAL, reply_text: 'Ini ringkasannya ya.', order_draft: {
