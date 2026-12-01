@@ -132,9 +132,10 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | Screen | User stories | Tasks |
 |---|---|---|
 | C1 Sapaan & menu utama (link outlet `/o/<slug>`: Pesan, Rekomendasi, Reservasi, Reservasi Saya, Pesanan Saya) | US-009 | T-050, T-145 |
-| C2 Menu (kartu per kategori, foto/placeholder, habis; tap kartu / "+ Tambah" → C3; stepper − n + setelah masuk keranjang) & bar keranjang | US-010, US-008 | T-052, T-145 |
+| C2 Menu (kartu per kategori, foto/placeholder, habis; tap kartu / "+ Tambah" → C3; stepper − n + setelah masuk keranjang, menu dengan add-on → C3c) & bar keranjang | US-010, US-008 | T-052, T-145 |
 | C3 Sheet detail menu (bottom sheet): pilihan wajib (radio), add-on opsional (checkbox, maks n, habis redup), catatan dapur per item, stepper jumlah, "Tambah ke keranjang · Rp total" | US-011 | T-052, T-145 |
 | C3b Sheet menu tanpa add-on: placeholder "Belum ada add-on untuk menu ini", catatan & jumlah tetap | US-011 | T-052, T-145 |
+| C3c Sheet pesan lagi: tiap kombinasi (pilihan, add-on, catatan) di keranjang dengan stepper sendiri + "+ Pesan dengan pilihan lain" → C3 | US-011 | T-052, T-145 |
 | C4 Keranjang, pickup/delivery & ringkasan (subtotal, PB1, ongkir, total) → Pesan & bayar | US-011, US-012, US-019 | T-027, T-053 |
 | C5 Data pemesan (nama, HP tanpa OTP, alamat) + pemberitahuan privasi + "dari HP ini" | US-012, US-040, US-041 | T-053, T-076, T-077 |
 | C6 Bayar QRIS statis + "Saya sudah bayar" + batas waktu (+ item habis saat pesan) | US-062, US-014, US-021 | T-028, T-036, T-034 |
@@ -247,7 +248,7 @@ Tasks that build a screen or a WhatsApp flow, and where to find them.
 |---|---|
 | T-139 Web chat wireframes | C1–C15, S2 and O8 on page 07 |
 | T-050 Main menu (outlet link / table QR) | C1, C8 |
-| T-052 Menu cards, add-ons, notes, cart | C2, C3, C3b |
+| T-052 Menu cards, add-ons, notes, cart | C2, C3, C3b, C3c |
 | T-053 Summary, pickup/delivery, details, Pesan & bayar | C4, C5, C8 |
 | T-054 Table QR token | C8, O8 |
 | T-134 Public table API (token-scoped) | C8, C6, C7, C13 |
