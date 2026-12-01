@@ -29,7 +29,7 @@ server {
         try_files /index.html =404;
     }
 
-    location ~ ^/__link-preview/(?<preview_slug>[A-Za-z0-9-]{1,64})$ {
+    location ~ "^/__link-preview/(?<preview_slug>[A-Za-z0-9-]{1,64})$" {
         internal;
         # API_ORIGIN = the backend's public URL (Dockerfile: from VITE_API_BASE_URL). A variable in
         # proxy_pass needs a resolver; the image fills NGINX_LOCAL_RESOLVERS from resolv.conf.
