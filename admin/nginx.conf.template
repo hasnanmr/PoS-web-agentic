@@ -48,6 +48,15 @@ server {
         try_files /index.html =404;
     }
 
+    # PWA manifest (owner/staff app, Play Store TWA). Not every nginx mime.types knows the
+    # extension; browsers expect this type.
+    location = /manifest.webmanifest {
+        types { }
+        default_type application/manifest+json;
+        add_header Cache-Control "no-cache";
+        try_files $uri =404;
+    }
+
     # SPA: every other path falls back to index.html (never cached, so deploys show at once).
     location / {
         add_header Cache-Control "no-cache";

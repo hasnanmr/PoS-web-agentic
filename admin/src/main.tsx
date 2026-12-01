@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
+import { launchTarget } from './app/launch'
 import { areaForPath } from './app/nav'
 import { AppRoutes } from './app/routes'
 import { AuthGate } from './auth/AuthGate'
@@ -44,8 +45,17 @@ if (!envResult.ok) {
       <PrivacyPage />
     </StrictMode>,
   )
+} else if (launchTarget(window.location.pathname, window.location.search) !== null) {
+  // Installed app launch (manifest start_url): reopen the area signed in last.
+  window.location.replace(launchTarget(window.location.pathname, window.location.search)!)
 } else {
   const { env } = envResult
+  // Only the owner/staff app is installable as "Thinker" (the tablet and the customer chat are
+  // not), so the manifest is linked here rather than in index.html.
+  const manifest = document.createElement('link')
+  manifest.rel = 'manifest'
+  manifest.href = '/manifest.webmanifest'
+  document.head.appendChild(manifest)
   // Owner app at the root, staff app under /admin. Each area keeps its own sign-in in its own
   // storage key, so an owner tab and a staff tab can stay signed in on the same device.
   const area = areaForPath(window.location.pathname)

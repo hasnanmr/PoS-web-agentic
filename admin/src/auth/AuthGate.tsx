@@ -13,6 +13,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ApiError, createApi, errorMessage, type Api } from '../lib/api'
 import type { Me } from '../lib/types'
+import { rememberArea } from '../app/launch'
 import { AREA_BASE, ownAreaPath, type Role } from '../app/nav'
 import { OUTLET_STORAGE_KEY, pickOutlet, SessionContext, type Session } from '../app/session'
 import { Button, Loading } from '../ui/kit'
@@ -115,6 +116,12 @@ export function AuthGate({ supabase, apiBaseUrl, area = 'owner', children }: {
       signOut,
     }
   }, [state, api, outletId, setOutletId, loadMe, signOut])
+
+  // Signed in to this area with an account that belongs here: the installed app reopens it.
+  const signedInHere = session !== null && session.role === area
+  useEffect(() => {
+    if (signedInHere) rememberArea(area)
+  }, [signedInHere, area])
 
   if (needsPassword && state.kind !== 'loading' && state.kind !== 'signed_out') {
     return (
