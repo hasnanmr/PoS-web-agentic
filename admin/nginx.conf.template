@@ -57,6 +57,15 @@ server {
         try_files $uri =404;
     }
 
+    # Digital Asset Links for the Play Store app app.thinker.pos (android/README.md): Chrome hides
+    # the address bar only for apps signed with a listed key. ANDROID_CERT_FINGERPRINTS holds the
+    # quoted, comma-separated SHA-256 fingerprints (Dockerfile default: none).
+    location = /.well-known/assetlinks.json {
+        default_type application/json;
+        add_header Cache-Control "public, max-age=300";
+        return 200 '[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"app.thinker.pos","sha256_cert_fingerprints":[${ANDROID_CERT_FINGERPRINTS}]}}]';
+    }
+
     # SPA: every other path falls back to index.html (never cached, so deploys show at once).
     location / {
         add_header Cache-Control "no-cache";
