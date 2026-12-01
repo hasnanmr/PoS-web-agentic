@@ -49,6 +49,9 @@ class OutletDetail(BaseModel):
     catalog_synced_at: datetime | None
     order_prefix: str
     payment_mode: Literal["pay_first", "open_bill"]
+    table_qr_mode: Literal["pay_first", "open_bill"] = Field(
+        description='O3 "Order QR meja"; applies only while payment_mode is open_bill (FR10.10)'
+    )
     pb1_enabled: bool
     pb1_rate_bps: int | None
     delivery_fee: int
@@ -75,6 +78,7 @@ class OutletPatch(BaseModel):
     pb1_enabled: bool | None = None
     pb1_rate_bps: int | None = Field(default=None, ge=1, le=1000)
     payment_mode: Literal["pay_first", "open_bill"] | None = None
+    table_qr_mode: Literal["pay_first", "open_bill"] | None = None
     delivery_fee: int | None = Field(default=None, ge=0, le=10_000_000)
     unpaid_timeout_minutes: int | None = Field(default=None, ge=1, le=1440)
     attendance_grace_minutes: int | None = Field(default=None, ge=0, le=720)
