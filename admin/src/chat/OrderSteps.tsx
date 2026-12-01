@@ -1,10 +1,10 @@
 // Order steps of the web chat: C2 menu cards, C3/C3b sheet detail menu (choices, add-ons, kitchen
-// note, quantity), C4 cart + pickup / delivery + summary, C5 customer details + privacy notice
-// (outlet link), C8 name (table QR).
+// note, quantity), C3c sheet to repeat or vary a menu already in the cart, C4 cart + pickup /
+// delivery + summary, C5 customer details + privacy notice (outlet link), C8 name (table QR).
 // Canvas rules: required add-on groups must be answered before the item goes in the cart,
 // optional ones can be skipped; the kitchen note is per item; amounts in the summary come from
 // the server quote; nothing is ordered before "Pesan & bayar".
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { formatRupiah } from '../lib/format'
 import { Photo } from '../ui/Photo'
 import { addonNames, lineUnitPrice } from './cart'
@@ -98,16 +98,10 @@ export function Stepper({ value, name, min = 0, onMinus, onPlus, size = 'sm' }: 
 
 // C3 / C3b --------------------------------------------------------------------------------------------
 
-/** The sheet detail menu: slides up over the chat; closing it changes nothing in the cart. */
-export function MenuSheet({ item, onAdd, onClose }: {
-  item: ChatMenuItem
-  onAdd: (optionIds: string[], note: string | null, quantity: number) => void
-  onClose: () => void
+/** Bottom sheet over the chat (C3, C3b, C3c): grabber, item header with ✕, body and footer. */
+function SheetFrame({ item, subtitle, onClose, children, footer }: {
+  item: ChatMenuItem; subtitle?: string | null; onClose: () => void; children: ReactNode; footer: ReactNode
 }) {
-  // A required group starts empty: the customer must answer it (AC2.3).
-  const [picked, setPicked] = useState<Record<string, string[]>>(() => Object.fromEntries(item.addon_groups.map((g) => [g.id, []])))
-  const [note, setNote] = useState('')
-  const [quantity, setQuantity] = useState(1)
   const close = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     close.current?.focus({ preventScroll: true })
@@ -115,20 +109,6 @@ export function MenuSheet({ item, onAdd, onClose }: {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
-
-  const missing = item.addon_groups.find((g) => g.is_required && (picked[g.id] ?? []).length === 0)
-  const optionIds = Object.values(picked).flat()
-  const total = lineUnitPrice(item, optionIds) * quantity
-  function toggle(groupId: string, optionId: string, single: boolean) {
-    setPicked((p) => {
-      const cur = p[groupId] ?? []
-      if (single) return { ...p, [groupId]: cur[0] === optionId ? [] : [optionId] }
-      if (cur.includes(optionId)) return { ...p, [groupId]: cur.filter((o) => o !== optionId) }
-      const max = item.addon_groups.find((g) => g.id === groupId)?.max_select
-      return max && cur.length >= max ? p : { ...p, [groupId]: [...cur, optionId] }
-    })
-  }
-
   return (
     <div className="fixed inset-0 z-30 mx-auto flex max-w-[480px] flex-col justify-end">
       <button type="button" aria-label="Tutup detail menu" tabIndex={-1} onClick={onClose}
@@ -144,13 +124,54 @@ export function MenuSheet({ item, onAdd, onClose }: {
           )}
           <div className="min-w-0 flex-1">
             <h2 className="text-[16px] font-bold leading-tight">{item.name}</h2>
-            {item.description && <p className="mt-0.5 text-[11px] text-text-muted">{item.description}</p>}
+            {subtitle && <p className="mt-0.5 text-[11px] text-text-muted">{subtitle}</p>}
             <p className="mt-0.5 text-[13px] font-semibold">{formatRupiah(item.price)}</p>
           </div>
           <button ref={close} type="button" onClick={onClose} aria-label="Tutup"
             className="-mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[16px] text-text-muted active:bg-page">✕</button>
         </div>
+        {children}
+        <div className="flex items-center gap-2.5 border-t border-border px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {footer}
+        </div>
+      </section>
+    </div>
+  )
+}
 
+/** The sheet detail menu: slides up over the chat; closing it changes nothing in the cart. */
+export function MenuSheet({ item, onAdd, onClose }: {
+  item: ChatMenuItem
+  onAdd: (optionIds: string[], note: string | null, quantity: number) => void
+  onClose: () => void
+}) {
+  // A required group starts empty: the customer must answer it (AC2.3).
+  const [picked, setPicked] = useState<Record<string, string[]>>(() => Object.fromEntries(item.addon_groups.map((g) => [g.id, []])))
+  const [note, setNote] = useState('')
+  const [quantity, setQuantity] = useState(1)
+
+  const missing = item.addon_groups.find((g) => g.is_required && (picked[g.id] ?? []).length === 0)
+  const optionIds = Object.values(picked).flat()
+  const total = lineUnitPrice(item, optionIds) * quantity
+  function toggle(groupId: string, optionId: string, single: boolean) {
+    setPicked((p) => {
+      const cur = p[groupId] ?? []
+      if (single) return { ...p, [groupId]: cur[0] === optionId ? [] : [optionId] }
+      if (cur.includes(optionId)) return { ...p, [groupId]: cur.filter((o) => o !== optionId) }
+      const max = item.addon_groups.find((g) => g.id === groupId)?.max_select
+      return max && cur.length >= max ? p : { ...p, [groupId]: [...cur, optionId] }
+    })
+  }
+
+  return (
+    <SheetFrame item={item} subtitle={item.description} onClose={onClose} footer={<>
+      <Stepper size="md" value={quantity} min={1} name={item.name}
+        onMinus={() => setQuantity((q) => Math.max(1, q - 1))} onPlus={() => setQuantity((q) => Math.min(99, q + 1))} />
+      <Action tone="action" disabled={Boolean(missing)} className="py-3"
+        onClick={() => onAdd(optionIds, note.trim().slice(0, 200) || null, quantity)}>
+        {missing ? `Pilih ${missing.name.toLowerCase().replace(/^pilih(an)?\s+/, '')} dulu` : `Tambah ke keranjang · ${formatRupiah(total)}`}
+      </Action>
+    </>}>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pb-3 text-[13px]">
           {item.addon_groups.map((g) => {
             const single = g.selection === 'single'
@@ -209,17 +230,46 @@ export function MenuSheet({ item, onAdd, onClose }: {
             <span className="mt-1 block text-[11px] text-text-muted">Untuk item ini saja · maks 200 karakter.</span>
           </label>
         </div>
+    </SheetFrame>
+  )
+}
 
-        <div className="flex items-center gap-2.5 border-t border-border px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <Stepper size="md" value={quantity} min={1} name={item.name}
-            onMinus={() => setQuantity((q) => Math.max(1, q - 1))} onPlus={() => setQuantity((q) => Math.min(99, q + 1))} />
-          <Action tone="action" disabled={Boolean(missing)} className="py-3"
-            onClick={() => onAdd(optionIds, note.trim().slice(0, 200) || null, quantity)}>
-            {missing ? `Pilih ${missing.name.toLowerCase().replace(/^pilih(an)?\s+/, '')} dulu` : `Tambah ke keranjang · ${formatRupiah(total)}`}
-          </Action>
+/** C3c: "+" / "−" on a C2 card when the menu has add-ons (or several lines): each line of this menu
+ *  in the cart with its own stepper, and "+ Pesan dengan pilihan lain" for a new line (C3). */
+export function RepeatSheet({ item, lines, onQuantity, onNew, onClose }: {
+  item: ChatMenuItem; lines: { index: number; line: CartLine }[]
+  onQuantity: (index: number, quantity: number) => void; onNew: () => void; onClose: () => void
+}) {
+  const count = lines.reduce((s, l) => s + l.line.quantity, 0)
+  return (
+    <SheetFrame item={item} subtitle={`Sudah ${count} di keranjang`} onClose={onClose} footer={
+      <Action tone="ghost" className="py-3" onClick={onNew}>+ Pesan dengan pilihan lain</Action>
+    }>
+      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-4 pb-3 text-[13px]">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <span className="font-semibold">Sudah di keranjang</span>
+          <span className="rounded-full bg-page px-2 py-0.5 text-[11px] font-semibold text-text-muted">{lines.length} kombinasi</span>
         </div>
-      </section>
-    </div>
+        <ul className="space-y-1.5" aria-label="Sudah di keranjang">
+          {lines.map(({ index, line }) => {
+            const addons = addonNames(item, line.addon_option_ids)
+            const label = addons.length ? addons.join(', ') : 'Tanpa add-on'
+            return (
+              <li key={`${line.addon_option_ids.join()}|${line.note ?? ''}`}
+                className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">{label}</p>
+                  {line.note && <p className="text-[11px] text-text-muted">✎ {line.note}</p>}
+                  <p className="text-[12px]">{formatRupiah(lineUnitPrice(item, line.addon_option_ids))} / porsi</p>
+                </div>
+                <Stepper value={line.quantity} name={`${item.name} (${label})`}
+                  onMinus={() => onQuantity(index, line.quantity - 1)} onPlus={() => onQuantity(index, line.quantity + 1)} />
+              </li>
+            )
+          })}
+        </ul>
+      </div>
+    </SheetFrame>
   )
 }
 

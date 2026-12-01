@@ -281,23 +281,65 @@ describe('C2–C6 ordering from the outlet link', () => {
     expect(await screen.findByText(/Masuk keranjang: 1× Italian Chicken \(Paha, Jamur, Keju\) — Rp 56.000/)).toBeInTheDocument()
   })
 
-  it('C2: the card stepper adds one more of the latest line and takes it off again', async () => {
+  it('C2: for a menu without add-ons the card stepper adds one more and takes it off again', async () => {
+    const user = userEvent.setup()
+    renderChat({})
+    await user.click(await screen.findByRole('button', { name: /Pesan$/ }))
+    await user.click(await screen.findByRole('button', { name: 'Tambah Americano' }))
+    await user.click(screen.getByRole('button', { name: 'Tambah ke keranjang · Rp 22.000' }))
+    const stepper = await screen.findByRole('group', { name: 'Jumlah Americano' })
+    expect(stepper).toHaveTextContent('1')
+    await user.click(within(stepper).getByRole('button', { name: 'Tambah lagi Americano' }))
+    expect(stepper).toHaveTextContent('2')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /2 item · Rp 44.000/ })).toBeInTheDocument()
+    await user.click(within(stepper).getByRole('button', { name: 'Kurangi Americano' }))
+    await user.click(within(screen.getByRole('group', { name: 'Jumlah Americano' })).getByRole('button', { name: 'Kurangi Americano' }))
+    expect(await screen.findByRole('button', { name: 'Tambah Americano' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Lihat keranjang/ })).not.toBeInTheDocument()
+  })
+
+  it('C3c: "+" on a menu with add-ons lets a friend order it again with other add-ons (new line)', async () => {
     const user = userEvent.setup()
     renderChat({})
     await user.click(await screen.findByRole('button', { name: /Pesan$/ }))
     await user.click(await screen.findByRole('button', { name: 'Tambah Es Kopi Susu Senja' }))
     await user.click(screen.getByRole('radio', { name: /Oat milk/ }))
     await user.click(screen.getByRole('button', { name: 'Tambah ke keranjang · Rp 30.000' }))
-    const stepper = await screen.findByRole('group', { name: 'Jumlah Es Kopi Susu Senja' })
-    expect(stepper).toHaveTextContent('1')
-    await user.click(within(stepper).getByRole('button', { name: 'Tambah lagi Es Kopi Susu Senja' }))
-    expect(stepper).toHaveTextContent('2')
+    const card = await screen.findByRole('group', { name: 'Jumlah Es Kopi Susu Senja' })
+
+    // "+" does not repeat the last choice silently: C3c lists what is in the cart.
+    await user.click(within(card).getByRole('button', { name: 'Tambah lagi Es Kopi Susu Senja' }))
+    let sheet = screen.getByRole('dialog', { name: 'Es Kopi Susu Senja' })
+    expect(within(sheet).getByText('Sudah 1 di keranjang')).toBeInTheDocument()
+    expect(within(sheet).getByText('1 kombinasi')).toBeInTheDocument()
+    expect(card).toHaveTextContent('1')
+
+    // "+ Pesan dengan pilihan lain" → an empty C3 → a second line.
+    await user.click(within(sheet).getByRole('button', { name: '+ Pesan dengan pilihan lain' }))
+    sheet = screen.getByRole('dialog', { name: 'Es Kopi Susu Senja' })
+    expect(within(sheet).getByRole('radio', { name: /Oat milk/ })).toHaveAttribute('aria-checked', 'false')
+    await user.click(within(sheet).getByRole('radio', { name: /Susu segar/ }))
+    await user.click(within(sheet).getByRole('button', { name: 'Tambah ke keranjang · Rp 25.000' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /2 item · Rp 60.000/ })).toBeInTheDocument()
-    await user.click(within(stepper).getByRole('button', { name: 'Kurangi Es Kopi Susu Senja' }))
+    expect(screen.getByRole('group', { name: 'Jumlah Es Kopi Susu Senja' })).toHaveTextContent('2')
+    expect(screen.getByRole('button', { name: /2 item · Rp 55.000/ })).toBeInTheDocument()
+
+    // Each line has its own stepper in C3c: the same combination again, or one taken off.
     await user.click(within(screen.getByRole('group', { name: 'Jumlah Es Kopi Susu Senja' })).getByRole('button', { name: 'Kurangi Es Kopi Susu Senja' }))
-    expect(await screen.findByRole('button', { name: 'Tambah Es Kopi Susu Senja' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Lihat keranjang/ })).not.toBeInTheDocument()
+    sheet = screen.getByRole('dialog', { name: 'Es Kopi Susu Senja' })
+    expect(within(sheet).getByText('2 kombinasi')).toBeInTheDocument()
+    await user.click(within(sheet).getByRole('button', { name: 'Tambah lagi Es Kopi Susu Senja (Oat milk)' }))
+    expect(screen.getByRole('button', { name: /3 item · Rp 85.000/ })).toBeInTheDocument()
+    await user.click(within(sheet).getByRole('button', { name: 'Kurangi Es Kopi Susu Senja (Susu segar)' }))
+    expect(within(sheet).getByText('1 kombinasi')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /2 item · Rp 60.000/ })).toBeInTheDocument()
+
+    // Taking the last line off closes the sheet; the card is back to "+ Tambah".
+    await user.click(within(sheet).getByRole('button', { name: 'Kurangi Es Kopi Susu Senja (Oat milk)' }))
+    await user.click(within(sheet).getByRole('button', { name: 'Kurangi Es Kopi Susu Senja (Oat milk)' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Tambah Es Kopi Susu Senja' })).toBeInTheDocument()
   })
 
   it('each cart line has "✎ + Catatan" to write or change its note (Q3)', async () => {
