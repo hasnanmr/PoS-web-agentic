@@ -82,6 +82,24 @@ class JwksCache:
         self._keys = {k.key_id: k for k in keyset.keys if k.key_id}
         self._fetched_at = self._clock()
 
+    def check(self) -> int:
+        """Readiness: refresh the keys if stale and return how many are usable.
+
+        A failed refresh with keys still cached is fine (tokens keep verifying); raises only
+        when no signing key is available at all, i.e. every login would fail.
+        """
+        with self._lock:
+            stale = self._fetched_at is None or self._clock() - self._fetched_at > self._ttl
+            if stale:
+                try:
+                    self._refresh()
+                except Exception:
+                    if not self._keys:
+                        raise
+            if not self._keys:
+                raise TokenError("jwks_unavailable", "JWKS has no signing keys")
+            return len(self._keys)
+
     def get(self, kid: str) -> PyJWK:
         with self._lock:
             now = self._clock()
@@ -114,6 +132,10 @@ class TokenVerifier:
         self._audience = audience
         self._algorithms = algorithms
         self._leeway = leeway_seconds
+
+    def check_keys(self) -> int:
+        """Readiness: raise if no signing key is available (see `JwksCache.check`)."""
+        return self._jwks.check()
 
     def verify(self, token: str) -> VerifiedToken:
         try:

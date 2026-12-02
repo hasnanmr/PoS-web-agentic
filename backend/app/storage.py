@@ -46,7 +46,12 @@ class SupabaseStorage:
         self._timeout = timeout
 
     def _request(
-        self, method: str, path: str, body: bytes, content_type: str, extra: dict[str, str]
+        self,
+        method: str,
+        path: str,
+        body: bytes | None,
+        content_type: str,
+        extra: dict[str, str],
     ) -> Any:
         req = urllib.request.Request(  # noqa: S310 - scheme validated in __init__
             self._root + path,
@@ -83,6 +88,10 @@ class SupabaseStorage:
     @staticmethod
     def _quote(path: str) -> str:
         return urllib.parse.quote(path, safe="/")
+
+    def ping(self, bucket: str) -> None:
+        """Readiness: raise StorageError if Storage or the bucket cannot be reached."""
+        self._request("GET", f"/bucket/{self._quote(bucket)}", None, "application/json", {})
 
     def upload(self, bucket: str, path: str, data: bytes, content_type: str) -> None:
         self._request(
