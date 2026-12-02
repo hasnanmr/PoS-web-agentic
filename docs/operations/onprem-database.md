@@ -18,6 +18,12 @@ The app database is a Postgres server on our Linux machine. Railway services rea
 | `backend` | `MIGRATION_DATABASE_URL` | the same host with the owner role: used only by the pre-deploy command `python -m app.tools.migrate` |
 | `worker` | `DATABASE_URL` | same as backend |
 
+Railway service settings for `backend` (set them in the dashboard: `railway up` deploys did not apply `backend/railway.toml`, checked 2026-12-02):
+- **Pre-deploy command:** `python -m app.tools.migrate`
+- **Healthcheck path:** `/readyz`
+
+Check after each deploy: `/readyz` returns `"checks": {"database": "ok", "migrations": "ok"}` and `"schema": {"database": …, "code": …}` with both at the same revision. `migrations: behind` (503) means the migrations did not run. The pre-deploy log starts with JSON lines `migrate start` (target host, database and user, no password) and ends with `migrate done` or `migrate failed`.
+
 Unchanged: `SUPABASE_URL`, `SUPABASE_JWKS_URL`, `SUPABASE_JWT_ISSUER`, `SUPABASE_SERVICE_ROLE_KEY` (Auth admin API and Storage).
 
 ## First setup

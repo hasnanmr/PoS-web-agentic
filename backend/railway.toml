@@ -15,6 +15,12 @@
 # it, so migrations run here, as the pre-deploy command: before the new deployment takes
 # traffic, with MIGRATION_DATABASE_URL (owner role). If it fails, the deploy stops and the
 # previous deployment keeps serving.
+#
+# Caution (checked 2026-12-02 in the deployment manifest): deploys made with `railway up` did
+# NOT apply this file: preDeployCommand, healthcheckPath and startCommand were all null. Set
+# the pre-deploy command and healthcheck in the Railway service settings too (see
+# docs/operations/onprem-database.md). /readyz reports `migrations: behind` (503) if the
+# database is not at this code's head, and the CI smoke test fails on it.
 
 [build]
 builder = "DOCKERFILE"

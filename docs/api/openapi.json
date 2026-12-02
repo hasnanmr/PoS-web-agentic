@@ -21498,7 +21498,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Readiness: everything the API needs to serve requests is reachable.\n\n- database: a fresh connection to Postgres (tunnel and on-prem DB up).\n- database_pool: a connection from the request pool. Stuck pooled connections break\n  every request while a fresh connection still works (2026-12-02 outage).\n- auth: Supabase JWKS signing keys available; without them every login fails.\n- storage: Supabase Storage bucket reachable (menu photos). Non-critical: reported only.",
+        "description": "Readiness: everything the API needs to serve requests is reachable.\n\n- database: a fresh connection to Postgres (tunnel and on-prem DB up).\n- database_pool: a connection from the request pool. Stuck pooled connections break\n  every request while a fresh connection still works (2026-12-02 outage).\n- auth: Supabase JWKS signing keys available; without them every login fails.\n- migrations: the database is at this code's migration head. \"behind\" (older or no\n  revision: the pre-deploy migration did not run) answers 503; a newer revision\n  (\"ahead\", previous deployment during a rollout or after a rollback) stays ready.\n- storage: Supabase Storage bucket reachable (menu photos). Non-critical: reported only.",
         "operationId": "readyz_readyz_get",
         "responses": {
           "200": {

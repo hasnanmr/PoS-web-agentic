@@ -24,6 +24,7 @@ import psycopg
 from psycopg.conninfo import conninfo_to_dict
 from psycopg_pool import AsyncConnectionPool
 
+from app import schema_version
 from app.core.actor import ActorContext
 
 CONNECT_TIMEOUT_SECONDS = 3
@@ -165,3 +166,9 @@ async def ping_pool(pool: AsyncConnectionPool, *, wait_seconds: float = 3.0) -> 
     """
     async with pool.connection(timeout=wait_seconds) as conn:
         await conn.execute("select 1")
+
+
+async def schema_revision(database_url: str) -> str | None:
+    """Applied Alembic revision (None if never migrated). See app.schema_version."""
+    async with connect(database_url) as conn:
+        return await schema_version.database_revision(conn)
