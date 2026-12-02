@@ -71,8 +71,8 @@ Rules:
 
 | Surface | Credential | Verified by | Tenant/outlet scope |
 |---|---|---|---|
-| `/api/v1/owner/*`, `/api/v1/ops/*` | Supabase access token (asymmetric JWT, short expiry) | JWKS signature, `iss`, `aud`, `exp`, then live `app.users` row (active, tenant matches) | Tenant from token, re-checked live; outlet access checked live (`staff_outlets` or owner) |
-| `/api/v1/me`, `/api/v1/owner/onboarding` for an invited owner | Same token with `app_role = owner_pending`, no `tenant_id` | Same, plus a live open invitation (`app.pending_owner_invitation`) | None until the business is created (O1) |
+| `/api/v1/owner/*`, `/api/v1/ops/*` | Supabase access token (asymmetric JWT, short expiry) | JWKS signature, `iss`, `aud`, `exp`; then `sub` → `app.auth_principal` and the live `app.users` row (active) in the on-prem database (ADR 0002) | Tenant from the database, never from token claims; outlet access checked live (`staff_outlets` or owner) |
+| `/api/v1/me`, `/api/v1/owner/onboarding` for an invited owner | Same token; the database finds no user, only an open owner invitation (`owner_pending`) | Same, plus a live open invitation (`app.pending_owner_invitation`) | None until the business is created (O1) |
 | Platform admin (owner invitations) | Service role key + `DATABASE_URL`, CLI only (`app.cli`) | — | Not a tenant user; no API endpoint or screen |
 | `/api/v1/device/*` | Device session token issued at pairing (T-121) | Token hash lookup in `attendance_devices`, not revoked | Fixed to one outlet |
 | `/api/v1/public/t/{token}/*` (planned, #44) | None; the table's `qr_token` in the path | Token lookup in `tables` (active table, current token); order reads/actions also need the order's access key (`X-Order-Key`); rate-limited per token and client address | Fixed to one outlet and one table |
@@ -80,7 +80,7 @@ Rules:
 | `/healthz`, `/readyz` | None | — | None; no tenant data |
 | Workers | No user token; actor `system` (or `agent`) | — | Tenant and outlet from the message or job payload |
 
-Owner-only endpoints check `role = owner` from the live user row, not only the claim. Staff calling an owner endpoint gets `403` and nothing changes (AC1.6).
+Owner-only endpoints check `role = owner` from the live user row (tokens carry no role claim since ADR 0002). Staff calling an owner endpoint gets `403` and nothing changes (AC1.6).
 
 ## 4. REST API conventions
 

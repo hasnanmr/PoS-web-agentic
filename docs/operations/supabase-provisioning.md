@@ -1,5 +1,7 @@
 # Supabase provisioning checklist (T-079)
 
+> **Since 2026-12-02 (ADR 0002) Supabase hosts only Auth and Storage.** The app database is on-prem: see [onprem-database.md](onprem-database.md). Steps 5–7 and 9 below are superseded. Do **not** enable the custom access token hook: the backend looks up tenant and role itself (`app.auth_principal`).
+
 Status (2026-11-18): [PoS-web-agentic-staging](https://supabase.com/dashboard/project/igesdngvyyhmbvjclwgi) in Singapore is the **staging/demo** project on the Free plan. It has no client users. The dashboard's `main PRODUCTION` branch badge is Supabase's branch label, not this application's environment designation. Use separate projects if demo and production environments are created later. Do not put real customer data here.
 
 Completed on this project: repository migrations through `20261118000200_catalog_functions.sql` plus `20261118000250_harden_function_access.sql` (with matching migration versions), invite-only Auth, the `app.custom_access_token_hook`, 900-second access tokens, `http://localhost:5170` as the Auth Site URL and Redirect URL, and four private Storage buckets. The current JWT signing key is ECC P-256. The previous HS256 key is revoked; legacy `anon` and `service_role` API keys are disabled. Security Advisor showed zero errors and zero warnings after hardening; its single informational item is the intentionally policy-free `app.owner_invitations` table, which is accessed through restricted functions. The admin app's local publishable key and project URL are in the ignored `admin/.env.local` file.
@@ -12,11 +14,11 @@ The `app_backend` role password and transaction-pooler URL are in the ignored lo
 | 2 | Auth → disable public sign-ups (invite-only) | `config.toml [auth] enable_signup = false` |
 | 3 | Auth → JWT signing keys: create an **asymmetric** key (ES256 or RS256), make it current, revoke the legacy shared secret once nothing uses it | T-113, `backend/.env.example` (`SUPABASE_JWKS_URL`, `SUPABASE_JWT_ISSUER`) |
 | 4 | Auth → access token expiry 900 s; refresh token rotation on | `config.toml [auth]` |
-| 5 | Auth → Hooks → Custom Access Token → Postgres function `app.custom_access_token_hook` | migration `..._auth_roles_hook.sql` |
-| 6 | Migrations run from CI on every merge to `main` (Alembic, job "Migrate database"). Set the GitHub secret `SUPABASE_DB_URL` to the session pooler URL (port 5432) with the `postgres` role. By hand: `MIGRATION_DATABASE_URL=… uv run python -m app.tools.migrate` | `backend/migrations/` |
-| 7 | Set the `app_backend` role password (`alter role app_backend password '…'`), store it only in Railway secrets as `DATABASE_URL` using the **transaction pooler** (port 6543) | Appendix B.4 |
-| 8 | Storage → create private buckets `menu-photos`, `qris-images`, `payment-proofs`, `attendance-selfies` with the size/MIME limits in `config.toml` | T-014, T-036, T-122 |
-| 9 | API → exposed schemas stay `public`, `graphql_public` (never `app`) | Appendix B.4 |
+| 5 | ~~Auth → Hooks → Custom Access Token~~: **keep disabled** (ADR 0002; hook dropped by `20261202082153_auth_principal_lookup.sql`) | ADR 0002 |
+| 6 | ~~Migrations against Supabase~~: migrations run as the backend's Railway pre-deploy command against the on-prem database | `backend/railway.toml`, ADR 0002 |
+| 7 | ~~`app_backend` password on Supabase~~: set it on the on-prem database | `onprem-database.md` |
+| 8 | Storage (still on Supabase) → create private buckets `menu-photos`, `qris-images`, `payment-proofs`, `attendance-selfies` with the size/MIME limits in `config.toml` | T-014, T-036, T-122 |
+| 9 | API → exposed schemas stay `public`, `graphql_public`; after the copy, drop schema `app` from the Supabase database | Appendix B.4, ADR 0002 |
 | 10 | Pilot/production only: Pro plan, daily backups / PITR, and ADR 0001 accepted first | NFR1, T-114 |
 | 11 | Auth → URL Configuration → Redirect URLs: add both the admin root (`<ADMIN_APP_URL>`, owner invites) and `<ADMIN_APP_URL>/admin` (staff invites); a URL not on the list falls back to the Site URL (owner area) | `backend/app/api/v1/owner/staff.py` `_redirect` |
 | 12 | Platform admin: run `uv run python -m app.cli invite-owner --email … --invited-by …` for each new owner (needs `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`) | T-006 owner invitations |

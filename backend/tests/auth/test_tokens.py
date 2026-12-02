@@ -15,14 +15,19 @@ from .keys import OTHER_KEY, make_token, make_verifier
 def test_valid_es256_token_is_accepted() -> None:
     verified = make_verifier().verify(make_token())
     assert verified.user_id == UUID("00000000-0000-0000-0000-0000000000f1")
-    assert verified.tenant_id == UUID("00000000-0000-0000-0000-00000000000a")
-    assert verified.app_role == "staff"
+    assert verified.email == "rina@kopisenja.id"
 
 
-def test_owner_pending_has_no_tenant() -> None:
-    verified = make_verifier().verify(make_token(app_role="owner_pending", tenant_id=None))
-    assert verified.app_role == "owner_pending"
-    assert verified.tenant_id is None
+def test_token_without_app_claims_is_accepted() -> None:
+    # ADR 0002: Supabase no longer adds tenant_id/app_role; the database decides.
+    verified = make_verifier().verify(make_token(app_role=None, tenant_id=None))
+    assert verified.user_id == UUID("00000000-0000-0000-0000-0000000000f1")
+
+
+def test_sub_must_be_a_user_id() -> None:
+    with pytest.raises(TokenError) as exc:
+        make_verifier().verify(make_token(sub="service-account"))
+    assert exc.value.code == "invalid_token"
 
 
 @pytest.mark.parametrize(
@@ -33,9 +38,6 @@ def test_owner_pending_has_no_tenant() -> None:
         ({"aud": "anon"}, "invalid_audience"),
         ({"kid": "unknown-kid"}, "unknown_key"),
         ({"key": OTHER_KEY}, "invalid_token"),
-        ({"app_role": None}, "missing_claims"),
-        ({"app_role": "admin"}, "missing_claims"),
-        ({"tenant_id": None}, "missing_claims"),
     ],
 )
 def test_rejected_tokens(kwargs: dict, code: str) -> None:

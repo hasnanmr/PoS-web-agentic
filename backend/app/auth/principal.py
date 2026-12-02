@@ -1,8 +1,9 @@
 """Who is calling, resolved from a verified token plus the LIVE database row (T-006).
 
-The token's `tenant_id`/`app_role` claims only identify the caller. Role, active
-status, and tenant come from `app.users` on every request, so a deactivated staff
-member or a changed role takes effect immediately (Appendix B.7).
+The token only proves the Supabase user id (`sub`). Tenant, role, and active status come
+from the on-prem database on every request (`app.auth_principal`, then `app.users` under
+RLS), so a deactivated staff member or a changed role takes effect immediately
+(Appendix B.7, ADR 0002).
 """
 
 from __future__ import annotations
@@ -67,10 +68,22 @@ class PgUserDirectory:
         self._pool = pool
 
     async def resolve(self, token: VerifiedToken) -> Principal:
-        if token.app_role == "owner_pending":
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "select tenant_id, role, is_active from app.auth_principal(%s)",
+                (token.user_id,),
+            )
+            found = await cur.fetchone()
+        if found is None:
+            # No app.users row and no open owner invitation (no public sign-up).
+            raise AuthError(403, "account_not_invited", "no account or open owner invitation")
+        tenant_id, role, is_active = found
+        if not is_active:
+            raise AuthError(403, "account_inactive", "account is deactivated")
+        if role == "owner_pending":
             return await self._pending_owner(token)
-        assert token.tenant_id is not None  # noqa: S101 - guaranteed by tokens._claims_to_token
-        ctx = ActorContext.for_user(token.tenant_id, token.user_id)
+
+        ctx = ActorContext.for_user(tenant_id, token.user_id)
         async with db.transaction(self._pool, ctx) as conn:
             cur = await conn.execute(_USER_SQL, (token.user_id,))
             row = await cur.fetchone()
@@ -81,7 +94,7 @@ class PgUserDirectory:
                     (token.user_id,),
                 )
         if row is None:
-            # Not in this tenant (RLS) or deleted: never trust the claim alone.
+            # Removed between the two queries: never trust a stale lookup.
             raise AuthError(401, "account_unknown", "account not found for this tenant")
         user_id, tenant_id, email, display_name, role, is_active, _ = row
         if not is_active:

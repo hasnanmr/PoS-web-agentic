@@ -137,7 +137,8 @@ def test_onboarding_twice_is_refused(client, tenant) -> None:
     res = client.post(
         "/api/v1/owner/onboarding", json=body, headers=_h(OWNER, None, "owner_pending")
     )
-    assert res.status_code == 403  # invitation no longer open
+    # A stale owner_pending claim changes nothing: the database says owner (ADR 0002).
+    assert res.json()["error"]["code"] == "already_onboarded"
     res = client.post("/api/v1/owner/onboarding", json=body, headers=owner(tenant))
     assert res.json()["error"]["code"] == "already_onboarded"
 

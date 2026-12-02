@@ -111,27 +111,28 @@ select pg_temp.check(
   not has_schema_privilege('anon', 'app', 'usage') and not has_schema_privilege('authenticated', 'app', 'usage'),
   'Data API roles (anon, authenticated) have no access to schema app');
 
--- Token hook (B.2) --------------------------------------------------------------------
+-- Caller lookup (B.2, ADR 0002: replaces the Supabase access token hook) ---------------
 select pg_temp.check(
-  (select r->'claims'->>'tenant_id' = '00000000-0000-0000-0000-00000000000a' and r->'claims'->>'app_role' = 'staff'
-     from app.custom_access_token_hook('{"user_id":"00000000-0000-0000-0000-0000000000f1","claims":{"sub":"x","role":"authenticated"}}') r),
-  'hook adds tenant_id and app_role for an active user');
+  (select tenant_id = '00000000-0000-0000-0000-00000000000a' and role = 'staff' and is_active
+     from app.auth_principal('00000000-0000-0000-0000-0000000000f1')),
+  'lookup gives tenant and role for an active user');
 select pg_temp.check(
-  (select r->'claims'->>'role' = 'authenticated'
-     from app.custom_access_token_hook('{"user_id":"00000000-0000-0000-0000-0000000000f1","claims":{"sub":"x","role":"authenticated"}}') r),
-  'hook keeps the reserved role claim untouched');
+  (select not is_active from app.auth_principal('00000000-0000-0000-0000-0000000000f2')),
+  'lookup marks a deactivated user inactive (US-003)');
 select pg_temp.check(
-  (select r->'error'->>'message' = 'account_inactive'
-     from app.custom_access_token_hook('{"user_id":"00000000-0000-0000-0000-0000000000f2","claims":{}}') r),
-  'hook refuses a deactivated user (US-003)');
+  (select tenant_id is null and role = 'owner_pending'
+     from app.auth_principal('00000000-0000-0000-0000-0000000000e0')),
+  'lookup gives an invited owner owner_pending without tenant');
 select pg_temp.check(
-  (select r->'claims'->>'app_role' = 'owner_pending' and not (r->'claims' ? 'tenant_id')
-     from app.custom_access_token_hook('{"user_id":"00000000-0000-0000-0000-0000000000e0","claims":{}}') r),
-  'hook gives an invited owner app_role owner_pending without tenant');
+  not exists (select 1 from app.auth_principal('00000000-0000-0000-0000-0000000000e1')),
+  'lookup returns nothing for a user who was never invited (no public sign-up)');
 select pg_temp.check(
-  (select r->'error'->>'message' = 'account_not_invited'
-     from app.custom_access_token_hook('{"user_id":"00000000-0000-0000-0000-0000000000e1","claims":{}}') r),
-  'hook refuses a user who was never invited (no public sign-up)');
+  to_regprocedure('app.custom_access_token_hook(jsonb)') is null,
+  'the Supabase access token hook is gone');
+select pg_temp.check(
+  has_function_privilege('app_backend', 'app.auth_principal(uuid)', 'execute')
+    and not has_function_privilege('public', 'app.auth_principal(uuid)', 'execute'),
+  'only app_backend may call the lookup');
 
 -- RLS as app_backend --------------------------------------------------------------------
 set local role app_backend;

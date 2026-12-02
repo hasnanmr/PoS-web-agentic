@@ -4,8 +4,10 @@
     uv run python -m app.tools.migrate --dry-run  # only list what would run
     uv run python -m app.tools.migrate --check    # exit 1 if migrations are pending
 
-Use an owner role (e.g. `postgres`) in session mode (Supabase pooler port 5432, not the
-6543 transaction pooler); never the app_backend URL the API uses.
+Use an owner role (e.g. `postgres`), never the app_backend URL the API uses. In production
+this runs as the backend's Railway pre-deploy command (backend/railway.toml) against the
+on-prem database through the `postgres-proxy` service (ADR 0002). Behind a pooler, use
+session mode, not transaction mode.
 
 Adoption: databases migrated before Alembic (with the Supabase CLI, history in
 `supabase_migrations.schema_migrations`) are stamped at the newest revision recorded

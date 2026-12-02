@@ -13,7 +13,7 @@ Every list/action response for an order includes **`allowed_actions`**, computed
 | Purpose | Method & path | Notes |
 |---|---|---|
 | Current user, role, assigned outlets, outlet switcher | `GET /me` ✅ implemented | `{user, role: owner\|staff\|owner_pending, onboarding_required, tenant, outlets:[{id,name,timezone,order_prefix,payment_mode}]}`. Drives the sidebar (Owner vs Staff) and "Outlet: … ▾". `owner_pending` (invited owner without a business) → show O1 "Buat profil bisnis". |
-| Login | Supabase Auth (not our API) | O1 errors: deactivated → `account_inactive`; never invited → `account_not_invited` (both from the token hook; public sign-up disabled). Owners are invited by the platform admin CLI (`app.cli invite-owner`), staff by the owner (O4). |
+| Login | Supabase Auth (not our API) | O1 errors: deactivated → `account_inactive`; never invited → `account_not_invited` (both from `GET /me` after the Supabase login: the backend looks up the user in the on-prem database, ADR 0002; public sign-up disabled). Owners are invited by the platform admin CLI (`app.cli invite-owner`), staff by the owner (O4). |
 
 ## Owner screens
 

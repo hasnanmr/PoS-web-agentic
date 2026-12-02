@@ -95,8 +95,10 @@ async def pool() -> AsyncIterator[db.AsyncConnectionPool]:
     await p.close()
 
 
-def _token(user: UUID, tenant: UUID | None, role: str) -> VerifiedToken:
-    return VerifiedToken(user, role, tenant, None, 0, {})  # type: ignore[arg-type]
+def _token(user: UUID, tenant: UUID | None = None, role: str | None = None) -> VerifiedToken:
+    # Forged legacy claims ride along in `claims`; the directory must ignore them.
+    claims = {"tenant_id": str(tenant) if tenant else None, "app_role": role}
+    return VerifiedToken(user, None, 0, claims)
 
 
 async def test_alternating_tenants_on_one_connection_do_not_leak(pool) -> None:
@@ -129,12 +131,17 @@ async def test_directory_uses_live_row(pool) -> None:
         await directory.resolve(_token(INACTIVE, TA, "staff"))
     assert inactive.value.code == "account_inactive"
 
-    with pytest.raises(AuthError) as wrong_tenant:
-        await directory.resolve(_token(STAFF, TB, "staff"))
-    assert wrong_tenant.value.code == "account_unknown"
+    # A forged tenant claim does not move the user to another tenant.
+    other_tenant = await directory.resolve(_token(STAFF, TB, "staff"))
+    assert other_tenant.tenant_id == TA
 
-    pending = await directory.resolve(_token(PENDING, None, "owner_pending"))
+    pending = await directory.resolve(_token(PENDING))
     assert pending.onboarding_required and pending.email == "new@c.test"
+
+    # Signed in with Supabase but never invited: no tenant, no invitation.
+    with pytest.raises(AuthError) as stranger:
+        await directory.resolve(_token(UUID("00000000-0000-0000-0000-0000000000ee")))
+    assert stranger.value.code == "account_not_invited"
 
 
 async def test_audit_writer_records_actor(pool) -> None:

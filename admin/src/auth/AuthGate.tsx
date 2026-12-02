@@ -145,8 +145,7 @@ export function AuthGate({ supabase, apiBaseUrl, area = 'owner', children }: {
           <OnboardingCard
             api={api}
             onCreated={async () => {
-              // New token carries tenant_id + app_role=owner from the access token hook.
-              await supabase.auth.refreshSession()
+              // The backend reads the new tenant from the database (ADR 0002), so /me is enough.
               await loadMe()
             }}
             onSignOut={signOut}

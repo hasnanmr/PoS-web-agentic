@@ -4,11 +4,10 @@
   `kid` triggers at most one refresh per `min_refresh_seconds`.
 - Only asymmetric algorithms from settings are accepted. HS256 (shared secret)
   and `none` are always rejected, even if a key with that `kid` existed.
-- Checks: signature, `iss`, `aud`, `exp`, `sub`, and the claim contract from
-  T-113: `app_role` in {owner, staff, owner_pending}; `tenant_id` required unless
-  `app_role` is `owner_pending`.
-- The token only identifies the caller. Authorization uses the live database
-  row (see `app.auth.deps`).
+- Checks: signature, `iss`, `aud`, `exp`, `sub`.
+- The token only identifies the caller (`sub`). Supabase holds no app data since the
+  move to the on-prem database (ADR 0002), so there are no `tenant_id`/`app_role`
+  claims: tenant and role come from the live database row (`app.auth.principal`).
 """
 
 from __future__ import annotations
@@ -19,14 +18,12 @@ import time
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID
 
 import jwt
 from jwt import PyJWK, PyJWKSet
 
-AppRole = Literal["owner", "staff", "owner_pending"]
-_APP_ROLES: frozenset[str] = frozenset({"owner", "staff", "owner_pending"})
 _SYMMETRIC_OR_NONE = frozenset({"HS256", "HS384", "HS512", "NONE"})
 
 
@@ -41,8 +38,6 @@ class TokenError(Exception):
 @dataclass(frozen=True, slots=True)
 class VerifiedToken:
     user_id: UUID
-    app_role: AppRole
-    tenant_id: UUID | None
     email: str | None
     expires_at: int
     claims: dict[str, Any]
@@ -159,29 +154,12 @@ class TokenVerifier:
 
 
 def _claims_to_token(claims: dict[str, Any]) -> VerifiedToken:
-    role = claims.get("app_role")
-    if role not in _APP_ROLES:
-        raise TokenError("missing_claims", "token has no valid app_role claim")
     try:
         user_id = UUID(str(claims["sub"]))
     except (KeyError, ValueError) as exc:
         raise TokenError("invalid_token", "sub is not a user id") from exc
-
-    tenant_raw = claims.get("tenant_id")
-    if role == "owner_pending":
-        tenant_id = None
-    else:
-        if not tenant_raw:
-            raise TokenError("missing_claims", "token has no tenant_id claim")
-        try:
-            tenant_id = UUID(str(tenant_raw))
-        except ValueError as exc:
-            raise TokenError("missing_claims", "tenant_id is not a uuid") from exc
-
     return VerifiedToken(
         user_id=user_id,
-        app_role=role,
-        tenant_id=tenant_id,
         email=claims.get("email"),
         expires_at=int(claims["exp"]),
         claims=claims,
