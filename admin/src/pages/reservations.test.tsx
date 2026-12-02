@@ -352,6 +352,57 @@ describe('S6 / M4 Reservasi & Meja', () => {
   })
 })
 
+describe('S6b / M4b Kosongkan meja (FR9.11, PRD v0.25)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-11-17T04:35:00Z') })
+  })
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+  const OCCUPIED: ReservationBoard = {
+    ...BOARD,
+    tables: [
+      { ...TABLES[0], occupancy: { since: '2026-11-17T05:05:00Z', bill_id: null, open_orders: 2, allowed_actions: ['release'] } },
+      { ...TABLES[1], occupancy: { since: '2026-11-17T04:50:00Z', bill_id: 'b1', open_orders: 3, allowed_actions: ['release'] } },
+      { ...TABLES[2], occupancy: null },
+    ],
+    reservations: [{ ...BOARD.reservations[1], id: 'r-ani', guest_name: 'Keluarga Ani', party_size: 6, hold_until: null,
+      starts_at: '2026-11-17T09:00:00Z', ends_at: '2026-11-17T10:30:00Z', table_occupied: true }],
+  }
+
+  it('desktop: shows the occupied bar, flags the booking, and releases with a reason', async () => {
+    const api = fakeApi({ 'GET /ops/outlets/o-dago/reservations': OCCUPIED, 'POST /ops/tables/t1/release-occupancy': undefined })
+    render(<WithSession session={fakeSession('staff', { api })}><ReservationsPage /></WithSession>)
+    const timeline = await screen.findByRole('region', { name: 'Timeline meja' })
+    expect(within(timeline).getByText('● Terisi dari pesanan · sejak 12:05 · 2 pesanan')).toBeInTheDocument()
+    expect(within(timeline).getByText('● Terisi dari open bill · sejak 11:50 · 3 pesanan')).toBeInTheDocument()
+    expect(within(timeline).getByText('Keluarga Ani · 6 · ⚠ meja terisi')).toBeInTheDocument()
+    expect(within(timeline).getAllByRole('button', { name: 'Kosongkan meja' })).toHaveLength(2)
+
+    await userEvent.click(within(timeline).getAllByRole('button', { name: 'Kosongkan meja' })[0])
+    const card = screen.getByText('Kosongkan M01').closest('section')!
+    expect(within(card).getByText(/tamu masih makan/)).toBeInTheDocument()
+    await userEvent.type(within(card).getByLabelText('Alasan kosongkan meja'), 'tamu sudah pulang')
+    await userEvent.click(within(card).getByRole('button', { name: 'Kosongkan meja' }))
+    await waitFor(() => expect(api.calls).toContainEqual(['POST', '/ops/tables/t1/release-occupancy', { reason: 'tamu sudah pulang' }]))
+    expect(await screen.findByText('M01 kosong lagi.')).toBeInTheDocument()
+  })
+
+  it('M4b mobile: occupied tables above the list, released without a reason', async () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
+    const api = fakeApi({ 'GET /ops/outlets/o-dago/reservations': OCCUPIED, 'POST /ops/tables/t9/release-occupancy': undefined })
+    render(<WithSession session={fakeSession('staff', { api })}><ReservationsPage /></WithSession>)
+    const occupied = await screen.findByRole('region', { name: 'Meja terisi' })
+    expect(within(occupied).getByText('M09 · Terisi dari open bill · sejak 11:50 · 3 pesanan')).toBeInTheDocument()
+    const list = screen.getByRole('region', { name: 'Daftar reservasi' })
+    expect(within(list).getByText('⚠ meja terisi · pindahkan meja')).toBeInTheDocument()
+    await userEvent.click(within(occupied).getAllByRole('button', { name: 'Kosongkan meja' })[1])
+    const card = within(occupied).getByText('Kosongkan M09').closest('section')!
+    expect(within(card).getByText(/tidak menutup bill/)).toBeInTheDocument()
+    await userEvent.click(within(card).getByRole('button', { name: 'Kosongkan meja' }))
+    await waitFor(() => expect(api.calls).toContainEqual(['POST', '/ops/tables/t9/release-occupancy', {}]))
+  })
+})
+
 describe('offsetAt', () => {
   it('uses the outlet zone offset', () => {
     expect(offsetAt('Asia/Jakarta', '2026-11-17', '11:00')).toBe('+07:00')

@@ -813,7 +813,17 @@ export interface ReservationRow {
   source: 'whatsapp' | 'phone' | 'in_person' | 'walk_in' | 'web_chat'
   hold_until: string | null
   no_show_at: string | null
+  /** A booked reservation today whose table is occupied now (FR9.11): S6b "⚠ meja terisi". */
+  table_occupied?: boolean
   allowed_actions: ReservationAction[]
+}
+
+/** FR9.11 occupancy of a table right now (today only): S6b / M4b "Kosongkan meja". */
+export interface TableOccupancy {
+  since: string
+  bill_id: string | null
+  open_orders: number
+  allowed_actions: 'release'[]
 }
 
 export interface ReservationBoard {
@@ -827,7 +837,7 @@ export interface ReservationBoard {
     booking_window_days: number
     hold_minutes: number
   }
-  tables: { id: string; name: string; capacity: number; area: string | null; is_bookable: boolean }[]
+  tables: { id: string; name: string; capacity: number; area: string | null; is_bookable: boolean; occupancy?: TableOccupancy | null }[]
   reservations: ReservationRow[]
 }
 

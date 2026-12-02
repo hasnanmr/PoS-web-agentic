@@ -4,11 +4,16 @@
 // POST /ops/reservations/{id}/seat|move|cancel|no-show|complete.
 // Desktop: timeline per table. Mobile (M4): summary + list by time or by table ("Per jam" / "Per meja",
 // product owner request 2026-11-22, not drawn on M4). Buttons come from `allowed_actions`.
+// S6b / M4b (FR9.11, PRD v0.25, T-153): a table occupied by orders or an open bill (today) shows a
+// teal "Terisi dari pesanan / open bill · sejak HH:MM" bar and "Kosongkan meja" (POST
+// /ops/tables/{id}/release-occupancy, optional reason). Paid-first orders keep the table occupied after
+// "Selesai" (the guests are still eating) until staff release it. Bookings today on an occupied table
+// are flagged "⚠ meja terisi · pindahkan meja" (`table_occupied`).
 import { useEffect, useState } from 'react'
 import { useSession } from '../app/session'
 import { ApiError, errorMessage } from '../lib/api'
 import { formatTime, hhmm, offsetAt } from '../lib/format'
-import type { ReservationAction, ReservationBoard, ReservationDetail, ReservationRow } from '../lib/types'
+import type { ReservationAction, ReservationBoard, ReservationDetail, ReservationRow, TableOccupancy } from '../lib/types'
 import { useLoad } from '../lib/useLoad'
 import { usePolling } from '../lib/usePolling'
 import { PageHeader } from '../layout/PageHeader'
@@ -112,9 +117,23 @@ function minuteOfDay(iso: string, day: string, tz: string): number {
   return (Number(get('hour')) % 24) * 60 + Number(get('minute'))
 }
 
+const OCCUPIED_LOOK = 'border-teal bg-teal-soft text-teal'
+const FLAGGED_LOOK = 'border-danger bg-danger-soft text-danger'
+
+type BoardTable = ReservationBoard['tables'][number]
+
+/** "● Terisi dari pesanan · sejak 12:05 · 2 pesanan" (S6b / M4b). */
+function occupancyText(o: TableOccupancy, tz: string): string {
+  const source = o.bill_id ? 'open bill' : 'pesanan'
+  return `● Terisi dari ${source} · sejak ${formatTime(o.since, tz)}${o.open_orders ? ` · ${o.open_orders} pesanan` : ''}`
+}
+
 function blockText(r: ReservationRow, tz: string, now: number): [string, string] {
   const t = (iso: string) => formatTime(iso, tz)
   const range = `${t(r.starts_at)}–${t(r.ends_at)}`
+  if (r.table_occupied && r.status === 'booked') {
+    return [`${r.guest_name} · ${r.party_size} · ⚠ meja terisi`, `${range} · pindahkan meja`]
+  }
   switch (look(r, now)) {
     case 'walk_in': return ['Tanpa reservasi · terisi', range]
     case 'hold': return [`${r.guest_name} · ${r.party_size} · hold 15 mnt ⏱`, `${t(r.starts_at)} — no-show ${t(r.hold_until!)}`]
@@ -146,6 +165,7 @@ export default function ReservationsPage() {
   const desktop = useIsDesktop()
   const [selected, setSelected] = useState<string>()
   const [form, setForm] = useState<'booking' | 'walk_in'>()
+  const [releasing, setReleasing] = useState<string>() // table id whose "Kosongkan meja" is open
   const [notice, setNotice] = useState<string>()
 
   if (!outlet) return <PageHeader title="Reservasi & Meja" />
@@ -203,12 +223,18 @@ export default function ReservationsPage() {
         )}
         {board.error && !data ? <Alert>{errorMessage(board.error)}</Alert> : !data ? <Loading /> : (
           <>
-            <Timeline board={data} now={now} selected={selected} onSelect={setSelected} />
+            <Timeline board={data} now={now} selected={selected} onSelect={setSelected}
+              onRelease={(id) => { setSelected(undefined); setReleasing(id) }} />
+            <OccupiedList board={data} releasing={desktop ? undefined : releasing} onRelease={setReleasing} onDone={refresh} />
             <MobileList board={data} now={now} selected={desktop ? undefined : selected} onChanged={refresh}
               onSelect={(id) => setSelected((cur) => (cur === id ? undefined : id))} />
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <div className="hidden md:block">
-                {!desktop ? null : selected && data.reservations.some((r) => r.id === selected) ? (
+                {!desktop ? null : releasing && data.tables.some((t) => t.id === releasing && t.occupancy) ? (
+                  <ReleaseCard key={releasing} table={data.tables.find((t) => t.id === releasing)!} timezone={data.timezone}
+                    onCancel={() => setReleasing(undefined)}
+                    onDone={async (text) => { setReleasing(undefined); await refresh(text) }} />
+                ) : selected && data.reservations.some((r) => r.id === selected) ? (
                   <DetailCard key={selected} id={selected} board={data} now={now} onChanged={refresh} />
                 ) : (
                   <Card title="Detail"><p className="text-[12px] text-text-muted">Pilih reservasi di timeline untuk melihat detail dan aksi.</p></Card>
@@ -216,14 +242,18 @@ export default function ReservationsPage() {
               </div>
               <Card title="Legenda & aturan">
                 <div className="flex flex-wrap gap-3 text-[12px]">
-                  {([['booked', 'booked'], ['seated', 'seated'], ['walk_in', 'terisi tanpa reservasi'], ['hold', 'hold 15 mnt'], ['no_show', 'no-show']] as [Look, string][]).map(([k, label]) => (
+                  {([['booked', 'booked'], ['seated', 'seated'], ['walk_in', 'tanpa reservasi'], ['hold', 'hold 15 mnt'], ['no_show', 'no-show']] as [Look, string][]).map(([k, label]) => (
                     <span key={k} className="flex items-center gap-1">
                       <span className={`inline-block h-3 w-3 rounded-sm border ${LOOK[k]}`} />{label}
                     </span>
                   ))}
+                  <span className="flex items-center gap-1"><span className={`inline-block h-3 w-3 rounded-sm border ${OCCUPIED_LOOK}`} />terisi (pesanan/bill)</span>
                 </div>
                 <ul className="mt-2 space-y-1 text-[12px] text-text-muted">
                   <li>• Overlap ditolak di level database (pesan error jika bentrok).</li>
+                  <li>• Meja terisi otomatis sejak ada pesanan makan di sini atau open bill dibuka.</li>
+                  <li>• Open bill: kosong lagi saat bill ditutup / di-void. Bayar dulu: tetap terisi setelah pesanan selesai sampai &quot;Kosongkan meja&quot; (batas aman 12 jam).</li>
+                  <li>• Meja terisi tidak ditawarkan untuk booking hari ini; booking hari lain tetap.</li>
                   <li>• Meja terisi tanpa reservasi memblokir slot dari booking baru.</li>
                   <li>• Tanpa deposit. Semua jam dalam zona waktu outlet.</li>
                   <li>• Setiap perubahan menyimpan aktor &amp; waktu.</li>
@@ -237,8 +267,8 @@ export default function ReservationsPage() {
   )
 }
 
-function Timeline({ board, now, selected, onSelect }: {
-  board: ReservationBoard; now: number; selected?: string; onSelect: (id: string) => void
+function Timeline({ board, now, selected, onSelect, onRelease }: {
+  board: ReservationBoard; now: number; selected?: string; onSelect: (id: string) => void; onRelease: (tableId: string) => void
 }) {
   const tz = board.timezone
   const toMin = (hms: string) => Number(hms.slice(0, 2)) * 60 + Number(hms.slice(3, 5))
@@ -256,26 +286,34 @@ function Timeline({ board, now, selected, onSelect }: {
   return (
     <section aria-label="Timeline meja" className="hidden overflow-x-auto rounded-lg border border-border bg-surface p-4 md:block">
       <div className="min-w-[760px]">
-        <div className="grid grid-cols-[140px_1fr] text-[11px] font-semibold text-text-muted">
+        <div className="grid grid-cols-[140px_1fr_130px] gap-x-2 text-[11px] font-semibold text-text-muted">
           <span>MEJA</span>
           <div className="relative h-4">
             {hours.map((h) => (
               <span key={h} className="absolute -translate-x-1/2" style={{ left: pct(h * 60) }}>{String(h).padStart(2, '0')}:00</span>
             ))}
           </div>
+          <span />
         </div>
         {board.tables.map((t) => (
-          <div key={t.id} className="grid grid-cols-[140px_1fr] items-center border-t border-border">
+          <div key={t.id} className="grid grid-cols-[140px_1fr_130px] items-center gap-x-2 border-t border-border">
             <span className="py-3 text-[12px]">{tableLabel(t)}</span>
             <div className="relative h-12">
               {hours.map((h) => <span key={h} className="absolute inset-y-0 border-l border-border/60" style={{ left: pct(h * 60) }} />)}
+              {t.occupancy && (
+                <span title={occupancyText(t.occupancy, tz)}
+                  className={`absolute inset-y-1 overflow-hidden rounded-md border px-1.5 text-[11px] leading-tight ${OCCUPIED_LOOK}`}
+                  style={{ left: pct(Math.max(startHour * 60, minuteOfDay(t.occupancy.since, board.date, tz))), right: 0 }}>
+                  <span className="block truncate pt-1.5 font-semibold">{occupancyText(t.occupancy, tz)}</span>
+                </span>
+              )}
               {board.reservations.filter((r) => r.table_id === t.id).map((r) => {
                 const [line1, line2] = blockText(r, tz, now)
                 const start = minuteOfDay(r.starts_at, board.date, tz)
                 const end = Math.max(start + 15, minuteOfDay(r.ends_at, board.date, tz))
                 return (
                   <button key={r.id} type="button" onClick={() => onSelect(r.id)} title={`${line1} · ${line2}`}
-                    className={`absolute inset-y-1 overflow-hidden rounded-md border px-1.5 text-left text-[11px] leading-tight ${LOOK[look(r, now)]} ${selected === r.id ? 'ring-2 ring-primary' : ''}`}
+                    className={`absolute inset-y-1 overflow-hidden rounded-md border px-1.5 text-left text-[11px] leading-tight ${r.table_occupied && r.status === 'booked' ? FLAGGED_LOOK : LOOK[look(r, now)]} ${selected === r.id ? 'ring-2 ring-primary' : ''}`}
                     style={{ left: pct(start), width: `calc(${pct(end)} - ${pct(start)})` }}>
                     <span className="block truncate font-semibold">{line1}</span>
                     <span className="block truncate">{line2}</span>
@@ -284,6 +322,11 @@ function Timeline({ board, now, selected, onSelect }: {
               })}
               {showNow && <span aria-hidden className="absolute inset-y-0 w-0.5 bg-danger" style={{ left: pct(nowMin) }} />}
             </div>
+            <span>
+              {t.occupancy?.allowed_actions.includes('release') && (
+                <Button variant="ghost" className="h-9 w-full border-teal text-teal" onClick={() => onRelease(t.id)}>Kosongkan meja</Button>
+              )}
+            </span>
           </div>
         ))}
         {board.tables.length === 0 && <p className="pt-3 text-[12px] text-text-muted">Belum ada meja. Owner menambah meja di Pengaturan → Meja &amp; Reservasi.</p>}
@@ -414,8 +457,9 @@ function ReservationCard({ row: r, board, now, open, withTable, onToggle, onChan
     : kind === 'completed' ? 'selesai' : r.status
   // M4: the hold card shows its actions right away; other cards on tap.
   const showActions = r.allowed_actions.length > 0 && (open || kind === 'hold')
+  const flagged = Boolean(r.table_occupied) && r.status === 'booked' // M4b: "⚠ meja terisi · pindahkan meja"
   return (
-    <div className={`rounded-lg border p-3 text-[12px] ${LOOK[kind]} ${open ? 'ring-2 ring-primary' : ''}`}>
+    <div className={`rounded-lg border p-3 text-[12px] ${flagged ? FLAGGED_LOOK : LOOK[kind]} ${open ? 'ring-2 ring-primary' : ''}`}>
       <button type="button" aria-expanded={open} className="flex w-full items-start gap-2 text-left text-text" onClick={onToggle}>
         <span className="min-w-0 flex-1">
           <span className="block font-semibold">
@@ -426,6 +470,7 @@ function ReservationCard({ row: r, board, now, open, withTable, onToggle, onChan
             : <span className="block text-[11px] text-text-muted">
                 {formatTime(r.starts_at, tz)}–{formatTime(r.ends_at, tz)} · {sourceLabel(r.source)}
               </span>}
+          {flagged && <span className="block font-semibold text-danger">⚠ meja terisi · pindahkan meja</span>}
         </span>
         <span aria-hidden className={`pt-0.5 text-text-muted transition-transform ${open ? 'rotate-180' : ''}`}>▾</span>
       </button>
@@ -676,5 +721,75 @@ function WalkInForm({ board, onDone, onCancel }: {
         <LinkButton onClick={onCancel}>Batal</LinkButton>
       </div>
     </Card>
+  )
+}
+
+// S6b detail panel / M4b card: confirm "Kosongkan meja" with an optional reason. Orders, the bill and
+// payments are not changed; the release is audit-logged (FR9.11).
+function ReleaseCard({ table, timezone, onCancel, onDone }: {
+  table: BoardTable; timezone: string; onCancel: () => void; onDone: (text: string) => Promise<void>
+}) {
+  const { api } = useSession()
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const occ = table.occupancy
+  return (
+    <Card title={`Kosongkan ${table.name}`}>
+      {occ && (
+        <div className="space-y-1 text-[12px]">
+          <p className="text-teal">{occupancyText(occ, timezone)}</p>
+          <p className="text-text-muted">
+            {occ.bill_id
+              ? 'Open bill masih terbuka. Mengosongkan meja tidak menutup bill.'
+              : 'Pesanan bayar dulu tetap membuat meja terisi setelah selesai (tamu masih makan). Kosongkan kalau tamu sudah pulang.'}
+          </p>
+        </div>
+      )}
+      <label className="mt-3 block text-[12px]">
+        <span className="font-semibold">Alasan (opsional)</span>
+        <TextInput aria-label="Alasan kosongkan meja" className="mt-1 w-full" maxLength={200} placeholder="mis. tamu sudah pulang"
+          value={reason} onChange={(e) => setReason(e.target.value)} />
+      </label>
+      <p className="mt-1 text-[11px] text-text-muted">Pesanan &amp; bill tidak berubah; tercatat di audit log.</p>
+      {error && <div className="mt-2"><Alert>{error}</Alert></div>}
+      <div className="mt-3 flex gap-2">
+        <Button variant="ghost" className="flex-1" onClick={onCancel}>Batal</Button>
+        <Button className="flex-1 bg-teal" disabled={busy} onClick={async () => {
+          setBusy(true)
+          setError(undefined)
+          try {
+            await api.post(`/ops/tables/${table.id}/release-occupancy`, reason.trim() ? { reason: reason.trim() } : {})
+            await onDone(`${table.name} kosong lagi.`)
+          } catch (e) {
+            if (e instanceof ApiError && e.code === 'not_occupied') await onDone(`${table.name} sudah kosong.`)
+            else { setError(errorMessage(e)); setBusy(false) }
+          }
+        }}>Kosongkan meja</Button>
+      </div>
+    </Card>
+  )
+}
+
+// M4b: occupied tables (today) above the booking list, each with "Kosongkan meja".
+function OccupiedList({ board, releasing, onRelease, onDone }: {
+  board: ReservationBoard; releasing?: string; onRelease: (id: string | undefined) => void; onDone: (text?: string) => Promise<void>
+}) {
+  const occupied = board.tables.filter((t) => t.occupancy)
+  if (occupied.length === 0) return null
+  return (
+    <section aria-label="Meja terisi" className="space-y-2 md:hidden">
+      {occupied.map((t) => releasing === t.id ? (
+        <ReleaseCard key={t.id} table={t} timezone={board.timezone} onCancel={() => onRelease(undefined)}
+          onDone={async (text) => { onRelease(undefined); await onDone(text) }} />
+      ) : (
+        <div key={t.id} className={`rounded-lg border p-3 text-[12px] ${OCCUPIED_LOOK}`}>
+          <p className="font-semibold">{t.name} · {occupancyText(t.occupancy!, board.timezone).replace('● ', '')}</p>
+          {t.occupancy!.allowed_actions.includes('release') && (
+            <button type="button" className="mt-1 font-semibold underline" onClick={() => onRelease(t.id)}>Kosongkan meja</button>
+          )}
+        </div>
+      ))}
+    </section>
   )
 }

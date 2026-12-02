@@ -1,9 +1,15 @@
-"""Automatic table occupancy (FR9.11, PRD v0.22, T-149) — screens S6 / M4, O2, C10.
+"""Automatic table occupancy (FR9.11, PRD v0.22 + v0.25, T-149, T-153) — screens S6 / S6b, M4 / M4b,
+O2, C10.
 
 A table is **occupied** while it has, with activity after its last release:
 
-- an open dine-in order on it (table QR `web_table` or `counter`), from the moment the order
-  is created (`pending_payment` included) until it is `completed` or `cancelled`; or
+- a dine-in order on it (table QR `web_table` or `counter`) from the moment it is created
+  (`pending_payment` / `pending_acceptance` included):
+  - paid first (`payment_mode = pay_first`): until it is `cancelled` or staff tap "Kosongkan
+    meja". `completed` means the food was served, not that the guests left (PRD v0.25), so a
+    completed pay-first order keeps the table occupied;
+  - on the open bill (`payment_mode = open_bill`): until it is `completed` (the bill was paid)
+    or `cancelled`; or
 - an open bill, from when it is opened until it is closed or voided (its latest activity is
   the newest of its opening and its orders, so a new order on the bill counts again).
 
@@ -41,8 +47,8 @@ _FLOOR = (
     " coalesce(t.occupancy_released_at, '-infinity'::timestamptz))"
 )
 _OPEN_ORDER = (
-    "o.table_id = t.id and o.type = 'dine_in'"
-    " and o.status not in ('completed', 'cancelled')"
+    "o.table_id = t.id and o.type = 'dine_in' and o.status <> 'cancelled'"
+    " and (o.payment_mode = 'pay_first' or o.status <> 'completed')"
     f" and o.created_at > {_FLOOR}"
 )
 _BILL_ACTIVITY = (
@@ -83,7 +89,8 @@ async def is_occupied(conn: AsyncConnection, table_id: UUID) -> bool:
 
 
 async def details(conn: AsyncConnection, outlet_id: UUID) -> dict[UUID, dict[str, Any]]:
-    """S6 `occupancy` per occupied table: since when, the open bill, and its open orders."""
+    """S6 `occupancy` per occupied table: since when, the open bill, and the orders that occupy
+    it (`open_orders`, completed pay-first orders included)."""
     cur = conn.cursor(row_factory=dict_row)
     await cur.execute(
         f"""
