@@ -31,6 +31,7 @@ EDITABLE_FIELDS = (
     "pb1_enabled",
     "pb1_rate_bps",
     "payment_mode",
+    "table_qr_mode",
     "delivery_fee",
     "unpaid_timeout_minutes",
     "attendance_grace_minutes",
@@ -38,8 +39,9 @@ EDITABLE_FIELDS = (
 
 _OUTLET_COLUMNS = """
 id, name, address, timezone, whatsapp_phone, whatsapp_status, catalog_synced_at,
-order_prefix, payment_mode::text as payment_mode, pb1_enabled, pb1_rate_bps, delivery_fee,
-unpaid_timeout_minutes, attendance_grace_minutes, is_active
+order_prefix, payment_mode::text as payment_mode, table_qr_mode::text as table_qr_mode,
+pb1_enabled, pb1_rate_bps, delivery_fee, unpaid_timeout_minutes, attendance_grace_minutes,
+is_active
 """
 
 

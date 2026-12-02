@@ -922,6 +922,37 @@
         "title": "BillItem",
         "type": "object"
       },
+      "BillLine": {
+        "properties": {
+          "addons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Addons",
+            "type": "array"
+          },
+          "line_total": {
+            "title": "Line Total",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "quantity",
+          "addons",
+          "line_total"
+        ],
+        "title": "BillLine",
+        "type": "object"
+      },
       "BillList": {
         "properties": {
           "bills": {
@@ -988,6 +1019,18 @@
             "title": "Created At",
             "type": "string"
           },
+          "customer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Table QR orders: S5 \"QR · <nama>\" (FR10.10)",
+            "title": "Customer Name"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1023,6 +1066,30 @@
           "items"
         ],
         "title": "BillOrder",
+        "type": "object"
+      },
+      "BillPreview": {
+        "properties": {
+          "bill_id": {
+            "format": "uuid",
+            "title": "Bill Id",
+            "type": "string"
+          },
+          "order_count": {
+            "title": "Order Count",
+            "type": "integer"
+          },
+          "running_total": {
+            "title": "Running Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bill_id",
+          "running_total",
+          "order_count"
+        ],
+        "title": "BillPreview",
         "type": "object"
       },
       "BoardSettings": {
@@ -4367,6 +4434,17 @@
             ],
             "title": "Bill Id"
           },
+          "bill_preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BillPreview"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S2b, pending_acceptance only: the table's open bill, or null when \"Terima\" opens a new one"
+          },
           "channel": {
             "title": "Channel",
             "type": "string"
@@ -4699,6 +4777,17 @@
               }
             ],
             "title": "Bill Id"
+          },
+          "bill_preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BillPreview"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S2b, pending_acceptance only: the table's open bill, or null when \"Terima\" opens a new one"
           },
           "channel": {
             "title": "Channel",
@@ -5107,6 +5196,16 @@
             "title": "Created At",
             "type": "string"
           },
+          "flow": {
+            "default": "pay_first",
+            "description": "open_bill: a table QR order on the table's bill",
+            "enum": [
+              "pay_first",
+              "open_bill"
+            ],
+            "title": "Flow",
+            "type": "string"
+          },
           "fulfillment": {
             "enum": [
               "dine_in",
@@ -5338,6 +5437,15 @@
             ],
             "title": "Pb1 Rate Bps"
           },
+          "table_qr_mode": {
+            "description": "O3 \"Order QR meja\"; applies only while payment_mode is open_bill (FR10.10)",
+            "enum": [
+              "pay_first",
+              "open_bill"
+            ],
+            "title": "Table Qr Mode",
+            "type": "string"
+          },
           "timezone": {
             "title": "Timezone",
             "type": "string"
@@ -5378,6 +5486,7 @@
           "catalog_synced_at",
           "order_prefix",
           "payment_mode",
+          "table_qr_mode",
           "pb1_enabled",
           "pb1_rate_bps",
           "delivery_fee",
@@ -5586,6 +5695,21 @@
               }
             ],
             "title": "Pb1 Rate Bps"
+          },
+          "table_qr_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pay_first",
+                  "open_bill"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table Qr Mode"
           },
           "timezone": {
             "anyOf": [
@@ -8210,20 +8334,6 @@
         "title": "Ref",
         "type": "object"
       },
-      "RejectIn": {
-        "properties": {
-          "reason": {
-            "maxLength": 300,
-            "title": "Reason",
-            "type": "string"
-          }
-        },
-        "required": [
-          "reason"
-        ],
-        "title": "RejectIn",
-        "type": "object"
-      },
       "ReleaseIn": {
         "properties": {
           "reason": {
@@ -9864,6 +9974,119 @@
         "title": "SupplierSpend",
         "type": "object"
       },
+      "TableBill": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BillLine"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "opened_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opened At"
+          },
+          "order_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Count"
+          },
+          "paid_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid Amount"
+          },
+          "pb1_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pb1 Amount"
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "closed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subtotal": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtotal"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "TableBill",
+        "type": "object"
+      },
       "TableCreate": {
         "properties": {
           "area": {
@@ -10039,8 +10262,22 @@
           "table": {
             "$ref": "#/components/schemas/app__api__v1__public_table__TableOut"
           },
+          "table_qr_flow": {
+            "description": "C8 (pay first, QRIS) or C8b (open bill: \"Kirim pesanan\", staff accept first)",
+            "enum": [
+              "pay_first",
+              "open_bill"
+            ],
+            "title": "Table Qr Flow",
+            "type": "string"
+          },
+          "takeaway_available": {
+            "description": "\"Bawa pulang\" is paid first, so it needs the static QRIS",
+            "title": "Takeaway Available",
+            "type": "boolean"
+          },
           "web_ordering": {
-            "description": "False without a static QRIS: \"Pesan di kasir\"",
+            "description": "False without a static QRIS: \"Pesan di kasir\" (unless table_qr_flow is open_bill, which is paid at the counter)",
             "title": "Web Ordering",
             "type": "boolean"
           }
@@ -10049,6 +10286,8 @@
           "outlet",
           "table",
           "web_ordering",
+          "table_qr_flow",
+          "takeaway_available",
           "agent_enabled",
           "privacy_notice"
         ],
@@ -10487,6 +10726,16 @@
             "title": "Delivery Fee",
             "type": "integer"
           },
+          "flow": {
+            "default": "pay_first",
+            "description": "\"open_bill\": C8b \"Kirim pesanan\", no QRIS step, waits for staff (FR10.10)",
+            "enum": [
+              "pay_first",
+              "open_bill"
+            ],
+            "title": "Flow",
+            "type": "string"
+          },
           "order_id": {
             "format": "uuid",
             "title": "Order Id",
@@ -10497,6 +10746,7 @@
             "type": "string"
           },
           "pay_by": {
+            "description": "Pay-first: the payment deadline. Open bill: the deadline for staff to accept",
             "format": "date-time",
             "title": "Pay By",
             "type": "string"
@@ -10538,6 +10788,19 @@
       },
       "WebOrderStatus": {
         "properties": {
+          "accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "C7b: when staff accepted it onto the table's bill",
+            "title": "Accepted At"
+          },
           "cancel_reason": {
             "anyOf": [
               {
@@ -10600,6 +10863,15 @@
             "title": "Events",
             "type": "array"
           },
+          "flow": {
+            "default": "pay_first",
+            "enum": [
+              "pay_first",
+              "open_bill"
+            ],
+            "title": "Flow",
+            "type": "string"
+          },
           "fulfillment": {
             "enum": [
               "dine_in",
@@ -10632,6 +10904,12 @@
               }
             ],
             "title": "Note"
+          },
+          "on_bill": {
+            "default": false,
+            "description": "C7b/C7c: on the table's open bill",
+            "title": "On Bill",
+            "type": "boolean"
           },
           "order_no": {
             "title": "Order No",
@@ -10729,6 +11007,14 @@
       },
       "app__api__v1__ops__orders__Board": {
         "properties": {
+          "awaiting_acceptance": {
+            "description": "S2b \"Perlu diterima\": table QR orders waiting for staff (FR10.10)",
+            "items": {
+              "$ref": "#/components/schemas/OrderCard"
+            },
+            "title": "Awaiting Acceptance",
+            "type": "array"
+          },
           "awaiting_payment": {
             "items": {
               "$ref": "#/components/schemas/OrderCard"
@@ -10766,6 +11052,7 @@
           }
         },
         "required": [
+          "awaiting_acceptance",
           "awaiting_payment",
           "confirmed",
           "preparing",
@@ -10842,6 +11129,34 @@
           }
         },
         "title": "PaymentIn",
+        "type": "object"
+      },
+      "app__api__v1__ops__orders__RejectIn": {
+        "properties": {
+          "reason": {
+            "maxLength": 200,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RejectIn",
+        "type": "object"
+      },
+      "app__api__v1__ops__proofs__RejectIn": {
+        "properties": {
+          "reason": {
+            "maxLength": 300,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RejectIn",
         "type": "object"
       },
       "app__api__v1__ops__reservations__Board": {
@@ -11809,6 +12124,50 @@
         ]
       }
     },
+    "/api/v1/ops/orders/{order_id}/accept": {
+      "post": {
+        "description": "S2b \"Terima · masuk bill\": joins the table's open bill (opened if none), `confirmed`.",
+        "operationId": "order_accept_api_v1_ops_orders__order_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Order Accept",
+        "tags": [
+          "ops: orders"
+        ]
+      }
+    },
     "/api/v1/ops/orders/{order_id}/cancel": {
       "post": {
         "operationId": "order_cancel_api_v1_ops_orders__order_id__cancel_post",
@@ -11913,6 +12272,60 @@
         "summary": "Qris Check",
         "tags": [
           "ops: qris"
+        ]
+      }
+    },
+    "/api/v1/ops/orders/{order_id}/reject": {
+      "post": {
+        "description": "S2b \"Tolak\": reason required; cancelled, stock returned, the chat shows the reason.",
+        "operationId": "order_reject_api_v1_ops_orders__order_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__api__v1__ops__orders__RejectIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Order Reject",
+        "tags": [
+          "ops: orders"
         ]
       }
     },
@@ -13389,7 +13802,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RejectIn"
+                "$ref": "#/components/schemas/app__api__v1__ops__proofs__RejectIn"
               }
             }
           },
@@ -20302,6 +20715,67 @@
           }
         },
         "summary": "Agent Message",
+        "tags": [
+          "public: web chat from a table QR (C8)"
+        ]
+      }
+    },
+    "/api/v1/public/t/{token}/bill": {
+      "get": {
+        "description": "C7c: the table's open bill (items, PB1, total, paid, left; no names, no actions), only\nfor a phone with an accepted order on it. Closed → `{status: closed}`; otherwise\n`bill_not_available` (404). Polled with C7.",
+        "operationId": "table_bill_api_v1_public_t__token__bill_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The access key of a table QR order staff accepted onto this bill",
+            "in": "header",
+            "name": "X-Order-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The access key of a table QR order staff accepted onto this bill",
+              "title": "X-Order-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableBill"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Table Bill",
         "tags": [
           "public: web chat from a table QR (C8)"
         ]

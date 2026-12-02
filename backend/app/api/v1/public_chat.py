@@ -206,6 +206,9 @@ class OrderOverview(BaseModel):
     payment_status: str
     total: int
     created_at: datetime
+    flow: Literal["pay_first", "open_bill"] = Field(
+        default="pay_first", description="open_bill: a table QR order on the table's bill"
+    )
 
 
 class WebOrderCreated(BaseModel):
@@ -218,7 +221,13 @@ class WebOrderCreated(BaseModel):
     pb1_amount: int
     delivery_fee: int = 0
     total: int
-    pay_by: datetime
+    pay_by: datetime = Field(
+        description="Pay-first: the payment deadline. Open bill: the deadline for staff to accept"
+    )
+    flow: Literal["pay_first", "open_bill"] = Field(
+        default="pay_first",
+        description='"open_bill": C8b "Kirim pesanan", no QRIS step, waits for staff (FR10.10)',
+    )
 
 
 class StatusItem(BaseModel):
@@ -255,6 +264,11 @@ class WebOrderStatus(BaseModel):
     cancel_reason: str | None
     events: list[StatusEvent]
     timezone: str
+    flow: Literal["pay_first", "open_bill"] = "pay_first"
+    accepted_at: datetime | None = Field(
+        default=None, description="C7b: when staff accepted it onto the table's bill"
+    )
+    on_bill: bool = Field(default=False, description="C7b/C7c: on the table's open bill")
 
 
 class RecommendationCard(BaseModel):
@@ -341,6 +355,7 @@ async def create_order(
                 delivery_fee=created["delivery_fee"],
                 total=created["total"],
                 pay_by=created["pay_by"],
+                flow=created["flow"],
             )
             cache = {**out.model_dump(mode="json"), "access_key": ""}  # never the key itself
             await idempotency.store(conn, ctx, scope_name, key, fp, cache)

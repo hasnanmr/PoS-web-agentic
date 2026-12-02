@@ -26,6 +26,26 @@ export interface ChatPage {
   delivery_fee: number
   agent_enabled: boolean
   privacy_notice: PrivacyNotice
+  /** C8 (pay first) or C8b (PRD v0.24: dine-in goes on the table's open bill, staff accept first). */
+  table_qr_flow: Flow
+  /** "Bawa pulang" is paid first, so it needs the outlet's static QRIS. */
+  takeaway_available: boolean
+}
+
+export type Flow = 'pay_first' | 'open_bill'
+
+/** C7c: the table's open bill, for a phone with an order staff accepted onto it. */
+export interface TableBill {
+  status: 'open' | 'closed'
+  opened_at?: string | null
+  order_count?: number | null
+  items: { name: string; quantity: number; addons: string[]; line_total: number }[]
+  subtotal?: number | null
+  pb1_amount?: number | null
+  total?: number | null
+  paid_amount?: number | null
+  remaining?: number | null
+  timezone?: string | null
 }
 
 export interface CartLine {
@@ -63,6 +83,7 @@ export interface OrderCreated {
   delivery_fee: number
   total: number
   pay_by: string
+  flow?: Flow
 }
 
 export interface OrderStatus {
@@ -86,6 +107,9 @@ export interface OrderStatus {
   cancel_reason: string | null
   events: { status: string; at: string }[]
   timezone: string
+  flow?: Flow
+  accepted_at?: string | null
+  on_bill?: boolean
 }
 
 export interface OrderOverview {
@@ -96,6 +120,7 @@ export interface OrderOverview {
   payment_status: string
   total: number
   created_at: string
+  flow?: Flow
 }
 
 export interface RecommendationCard {

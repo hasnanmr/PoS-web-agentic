@@ -11,7 +11,7 @@ import StaffPage from './StaffPage'
 const DAGO: OutletDetail = {
   id: 'o-dago', name: 'Bandung – Dago', address: 'Jl. Ir. H. Juanda No. 12, Bandung',
   timezone: 'Asia/Jakarta', whatsapp_phone: '+628110000001', whatsapp_status: 'connected',
-  catalog_synced_at: null, order_prefix: 'A', payment_mode: 'pay_first', pb1_enabled: true,
+  catalog_synced_at: null, order_prefix: 'A', payment_mode: 'pay_first', table_qr_mode: 'pay_first', pb1_enabled: true,
   pb1_rate_bps: 1000, delivery_fee: 10000, unpaid_timeout_minutes: 15, attendance_grace_minutes: 60,
   is_active: true,
   opening_hours: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, opens_at: '08:00:00', closes_at: '22:00:00' })),
@@ -44,6 +44,22 @@ describe('O3 Bisnis & Outlet', () => {
       expect(api.calls).toContainEqual(['PATCH', '/owner/outlets/o-dago', { payment_mode: 'open_bill', delivery_fee: 15000 }]),
     )
     expect(api.calls.some(([m, p]) => m === 'PUT' && p.endsWith('/opening-hours'))).toBe(false)
+  })
+
+  it('offers "Order QR meja" only for Open bill and saves table_qr_mode (PRD v0.24)', async () => {
+    const api = fakeApi({ 'GET /owner/outlets/o-dago': DAGO, 'GET /owner/outlets/o-dago/drawers': [] })
+    render(<WithSession session={fakeSession('owner', { api })}><BusinessPage /></WithSession>)
+    expect(await screen.findByDisplayValue('Bandung – Dago')).toBeInTheDocument()
+    expect(screen.queryByText('Order QR meja')).not.toBeInTheDocument()
+    expect(screen.getByText('Batas waktu order belum bayar / belum diterima')).toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText(/Open bill/))
+    expect(screen.getByText('Order QR meja')).toBeInTheDocument()
+    expect(screen.getByLabelText('Bayar dulu via QRIS')).toBeChecked()
+    await userEvent.click(screen.getByLabelText('Masuk open bill · staf terima dulu'))
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan perubahan' }))
+    await waitFor(() =>
+      expect(api.calls).toContainEqual(['PATCH', '/owner/outlets/o-dago', { payment_mode: 'open_bill', table_qr_mode: 'open_bill' }]),
+    )
   })
 })
 

@@ -17,7 +17,7 @@ from psycopg import AsyncConnection, errors
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from app.core import payments
+from app.core import crypto, payments
 from app.core.actor import ActorContext
 from app.core.audit import record_audit
 from app.core.errors import ConflictError, NotFoundError, ValidationFailedError
@@ -189,7 +189,7 @@ async def detail(conn: AsyncConnection, bill_id: UUID) -> dict[str, Any]:
     await cur.execute(
         """
         select o.id, o.order_no, ou.order_prefix, o.channel::text as channel, o.created_at,
-               o.status::text as status, o.subtotal as line_total
+               o.status::text as status, o.subtotal as line_total, o.customer_name
         from app.orders o join app.outlets ou on ou.id = o.outlet_id
         where o.bill_id = %s and o.status <> 'cancelled' order by o.created_at
         """,
@@ -210,6 +210,8 @@ async def detail(conn: AsyncConnection, bill_id: UUID) -> dict[str, Any]:
         items[r.pop("order_id")].append(r)
     for o in orders:
         o["order_no"] = f"#{o.pop('order_prefix')}-{o['order_no']}"
+        # S5: QR orders show "QR · <nama>" (FR10.10); the name is stored encrypted.
+        o["customer_name"] = crypto.decrypt(o["customer_name"], "orders.customer_name")
         o["items"] = items.get(o["id"], [])
     if bill["status"] == "open":
         totals = await _totals(conn, bill["outlet_id"], int(bill["subtotal"]))

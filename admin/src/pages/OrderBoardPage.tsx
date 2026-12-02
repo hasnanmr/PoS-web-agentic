@@ -12,6 +12,10 @@
 // the table and name. Once the customer taps "Saya sudah bayar" the card shows "Pelanggan bilang
 // sudah bayar · 12:44" with "Cek & konfirmasi lunas →" and "Tolak · 📞 Hubungi" (Tolak opens S4).
 // Delivery orders get "Out for delivery →" before "Selesai" (from allowed_actions).
+// S2b (page 07, PRD v0.24, T-152): table QR orders at an outlet whose "Order QR meja" is open bill
+// wait in "PERLU DITERIMA" (pending_acceptance): "Terima · masuk bill M05 →" (POST
+// /ops/orders/{id}/accept; opens the table's bill when it has none) and "Tolak" with a required
+// reason (POST /ops/orders/{id}/reject). The column shows only while it has cards; M1 uses the same.
 import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { ROUTES } from '../app/nav'
@@ -27,6 +31,7 @@ import { paymentText, where } from './orders/labels'
 import { OrderDrawer } from './orders/OrderDrawer'
 
 const COLUMNS: { key: keyof Board; label: string }[] = [
+  { key: 'awaiting_acceptance', label: 'PERLU DITERIMA' },
   { key: 'awaiting_payment', label: 'MENUNGGU BAYAR' },
   { key: 'confirmed', label: 'CONFIRMED' },
   { key: 'preparing', label: 'PREPARING' },
@@ -53,6 +58,7 @@ export default function OrderBoardPage() {
   const [q, setQ] = useState('')
   const [openId, setOpenId] = useState<string>()
   const [checking, setChecking] = useState<OrderCard>()
+  const [rejecting, setRejecting] = useState<OrderCard>()
   const [error, setError] = useState<string>()
   // The order whose transition is in flight: its button stays disabled so a double tap sends it once.
   const [actingId, setActingId] = useState<string>()
@@ -75,7 +81,8 @@ export default function OrderBoardPage() {
     setActingId(order.id)
     setError(undefined)
     try {
-      await api.post(`/ops/orders/${order.id}/transitions`, { to_status: to })
+      if (to === 'accept_into_bill') await api.post(`/ops/orders/${order.id}/accept`)
+      else await api.post(`/ops/orders/${order.id}/transitions`, { to_status: to })
       await reload()
     } catch (e) {
       setError(errorMessage(e))
@@ -118,9 +125,10 @@ export default function OrderBoardPage() {
         </div>
       ) : null}
       {board.loading && !board.data ? <Loading /> : (
-        <div className="grid gap-3 p-4 md:grid-cols-2 md:p-6 xl:grid-cols-5">
+        <div className={`grid gap-3 p-4 md:grid-cols-2 md:p-6 ${board.data?.awaiting_acceptance?.length ? 'xl:grid-cols-6' : 'xl:grid-cols-5'}`}>
           {COLUMNS.map(({ key, label }) => {
             const cards = board.data?.[key] ?? []
+            if (key === 'awaiting_acceptance' && cards.length === 0) return null
             return (
               <section key={key} aria-label={label} className="min-w-0 rounded-lg bg-page/60 p-2">
                 <h2 className="mb-2 text-[11px] font-semibold tracking-wide text-text-muted">{label}{key !== 'done_today' ? ` · ${cards.length}` : ''}</h2>
@@ -143,6 +151,13 @@ export default function OrderBoardPage() {
                 ) : (
                   <ul className="space-y-2">
                     {cards.map((o) => {
+                      if (o.status === 'pending_acceptance') {
+                        return (
+                          <AcceptanceCard key={o.id} order={o} timezone={outlet.timezone} busy={actingId === o.id}
+                            onOpen={() => setOpenId(o.id)} onAccept={() => void act(o, 'accept_into_bill')}
+                            onReject={() => setRejecting(o)} />
+                        )
+                      }
                       const forward = o.allowed_actions.find((a) => a in ACTION_LABEL)
                       return (
                         <li key={o.id} className="rounded-md border border-border bg-surface p-2.5 text-[12px]">
@@ -206,6 +221,8 @@ export default function OrderBoardPage() {
         Klik kartu untuk detail, riwayat status, dan aksi Batalkan / Reversal.
       </div>
       {openId && <OrderDrawer orderId={openId} onClose={() => setOpenId(undefined)} onChanged={() => void reload()} />}
+      {rejecting && <RejectDialog order={rejecting} onClose={() => setRejecting(undefined)}
+        onRejected={async () => { setRejecting(undefined); await reload() }} />}
       {checking && <QrisCheckDialog order={checking} onClose={() => setChecking(undefined)}
         onChecked={async () => { setChecking(undefined); await reload() }} />}
     </>
@@ -253,6 +270,88 @@ function QrisCheckDialog({ order, onClose, onChecked }: {
               setBusy(false)
             }
           }}>✓ Sudah masuk rekening</Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// S2b card (page 07): a table QR order waiting for staff before it joins the table's bill.
+function AcceptanceCard({ order: o, timezone, busy, onOpen, onAccept, onReject }: {
+  order: OrderCard
+  timezone: string
+  busy: boolean
+  onOpen: () => void
+  onAccept: () => void
+  onReject: () => void
+}) {
+  const bill = o.bill_preview
+  return (
+    <li className="rounded-md border border-primary bg-surface p-2.5 text-[12px]">
+      <button type="button" className="w-full text-left" onClick={onOpen}>
+        <div className="font-semibold">{o.order_no} · QR · {o.table}{o.customer_name ? ` · ${o.customer_name}` : ''} · makan di sini</div>
+        <div className="text-text-muted">{o.item_summary}</div>
+        {o.note && <div className="truncate text-text-muted">Catatan: {o.note}</div>}
+        <div>
+          {formatRupiah(o.total)} · {bill
+            ? `masuk bill ${o.table} (bill buka · ${formatRupiah(bill.running_total)} · ${bill.order_count} order)`
+            : `${o.table} belum punya bill → Terima membuka bill baru`}
+        </div>
+        <div className="text-text-muted">
+          Dikirim {formatTime(o.created_at, timezone)}{o.auto_cancel_at ? ` · batal otomatis ${formatTime(o.auto_cancel_at, timezone)}` : ''}
+        </div>
+      </button>
+      <span className="mt-1 inline-block rounded-full bg-warning-soft px-2 py-0.5 text-[10px] text-warning">Belum ke dapur · belum masuk bill</span>
+      {o.allowed_actions.includes('accept_into_bill') && (
+        <Button variant="action" className="mt-2 h-8 w-full" disabled={busy} onClick={onAccept}>
+          {bill ? `Terima · masuk bill ${o.table} →` : `Terima · buka bill ${o.table} →`}
+        </Button>
+      )}
+      {o.allowed_actions.includes('reject') && (
+        <button type="button" className="mt-1 text-[11px] font-semibold text-danger hover:underline" onClick={onReject}>
+          Tolak (alasan wajib)
+        </button>
+      )}
+    </li>
+  )
+}
+
+// S2b "Tolak": a reason is required; the customer sees it in the chat (C7b).
+function RejectDialog({ order, onClose, onRejected }: {
+  order: OrderCard
+  onClose: () => void
+  onRejected: () => Promise<void>
+}) {
+  const { api } = useSession()
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-text/40 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:items-center" role="dialog" aria-modal="true"
+      aria-label={`Tolak ${order.order_no}`}>
+      <div className="max-h-full w-full max-w-md overflow-y-auto overscroll-contain rounded-lg bg-surface p-4 text-[13px]">
+        <h2 className="text-[16px] font-bold">Tolak pesanan {order.order_no}</h2>
+        <p className="mb-3 text-[12px] text-text-muted">{where(order)} · {formatRupiah(order.total)}</p>
+        <label className="block">
+          <span className="font-semibold">Alasan *</span>
+          <TextInput aria-label="Alasan tolak" className="mt-1 w-full" maxLength={200} placeholder="mis. meja kosong"
+            value={reason} onChange={(e) => setReason(e.target.value)} />
+        </label>
+        <p className="mt-1 text-[11px] text-text-muted">Alasan tampil di chat pelanggan. Stok dikembalikan, bill tidak berubah.</p>
+        {error && <div className="mt-2"><Alert>{error}</Alert></div>}
+        <div className="mt-4 flex gap-2">
+          <Button variant="ghost" className="flex-1" onClick={onClose}>Batal</Button>
+          <Button variant="danger" className="flex-1" disabled={!reason.trim() || busy} onClick={async () => {
+            setBusy(true)
+            setError(undefined)
+            try {
+              await api.post(`/ops/orders/${order.id}/reject`, { reason: reason.trim() })
+              await onRejected()
+            } catch (e) {
+              setError(errorMessage(e))
+              setBusy(false)
+            }
+          }}>Tolak pesanan</Button>
         </div>
       </div>
     </div>

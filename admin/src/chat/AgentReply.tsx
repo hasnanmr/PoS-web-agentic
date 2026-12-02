@@ -26,13 +26,15 @@ const WAITING: Record<AgentContext, string> = {
   auto: 'Sebentar ya…',
 }
 
-export function AgentReply({ turn, active = true, customer, byId, webOrdering, canBook, onAdd, onQuick, onOrder, onBook, onPick }: {
+export function AgentReply({ turn, active = true, customer, byId, webOrdering, orderLabel = 'Pesan & bayar', canBook, onAdd, onQuick, onOrder, onBook, onPick }: {
   turn: AgentTurn
   active?: boolean
   /** Name and phone the customer already gave on this phone (shown masked in the C14 summary). */
   customer?: { name: string; phone: string }
   byId: Map<string, ChatMenuItem>
   webOrdering: boolean
+  /** C14 order button: "Pesan & bayar", or "Kirim pesanan" for a table QR order on the open bill (C8b). */
+  orderLabel?: string
   canBook: boolean
   onAdd: (item: ChatMenuItem) => void
   onQuick: (text: string) => void
@@ -73,7 +75,7 @@ export function AgentReply({ turn, active = true, customer, byId, webOrdering, c
     <div className="max-w-[92%] space-y-2">
       <Bubble label={label} tone={final.order_draft ? 'ai' : 'plain'}>
         {final.reply_text && <p className="whitespace-pre-line">{final.reply_text}</p>}
-        {final.order_draft && <OrderDraft draft={final.order_draft} webOrdering={webOrdering} disabled={!active} customer={customer} onOrder={onOrder} />}
+        {final.order_draft && <OrderDraft draft={final.order_draft} webOrdering={webOrdering} label={orderLabel} disabled={!active} customer={customer} onOrder={onOrder} />}
         {final.booking_draft && (
           <div className="mt-2 rounded-lg bg-page px-2 py-1.5 text-[12px]">
             <p className="font-semibold">{final.booking_draft.party_size} orang · {final.booking_draft.label}</p>
@@ -111,8 +113,8 @@ export function AgentReply({ turn, active = true, customer, byId, webOrdering, c
   )
 }
 
-function OrderDraft({ draft, webOrdering, disabled, customer, onOrder }: {
-  draft: AgentOrderDraft; webOrdering: boolean; disabled: boolean; customer?: { name: string; phone: string }; onOrder: (draft: AgentOrderDraft, edit: boolean) => void
+function OrderDraft({ draft, webOrdering, label, disabled, customer, onOrder }: {
+  draft: AgentOrderDraft; webOrdering: boolean; label: string; disabled: boolean; customer?: { name: string; phone: string }; onOrder: (draft: AgentOrderDraft, edit: boolean) => void
 }) {
   return (
     <div className="mt-2 space-y-1 text-[12px]">
@@ -138,7 +140,7 @@ function OrderDraft({ draft, webOrdering, disabled, customer, onOrder }: {
       </p>
       <div className="grid grid-cols-2 gap-2 pt-1">
         <Action tone="ghost" disabled={disabled} onClick={() => onOrder(draft, true)}>Ubah</Action>
-        <Action tone="action" disabled={disabled || !webOrdering} onClick={() => onOrder(draft, false)}>Pesan &amp; bayar</Action>
+        <Action tone="action" disabled={disabled || !webOrdering} onClick={() => onOrder(draft, false)}>{label}</Action>
       </div>
     </div>
   )

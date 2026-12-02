@@ -128,6 +128,12 @@ class OrderCreated(BaseModel):
     bill_id: UUID | None
 
 
+class BillPreview(BaseModel):
+    bill_id: UUID
+    running_total: int
+    order_count: int
+
+
 class OrderCard(BaseModel):
     id: UUID
     order_no: str
@@ -160,9 +166,17 @@ class OrderCard(BaseModel):
     created_at: datetime
     auto_cancel_at: datetime | None
     allowed_actions: list[str]
+    bill_preview: BillPreview | None = Field(
+        default=None,
+        description="S2b, pending_acceptance only: the table's open bill, or null when"
+        ' "Terima" opens a new one',
+    )
 
 
 class Board(BaseModel):
+    awaiting_acceptance: list[OrderCard] = Field(
+        description='S2b "Perlu diterima": table QR orders waiting for staff (FR10.10)'
+    )
     awaiting_payment: list[OrderCard]
     confirmed: list[OrderCard]
     preparing: list[OrderCard]
@@ -212,6 +226,10 @@ class TransitionIn(BaseModel):
 
 class CancelIn(BaseModel):
     reason: str | None = Field(default=None, max_length=300)
+
+
+class RejectIn(BaseModel):
+    reason: str = Field(max_length=200)
 
 
 class ReversalIn(BaseModel):
@@ -394,4 +412,29 @@ async def order_reversal(
     ctx = user.actor()
     async with db.transaction(_pool(request), ctx) as conn:
         row = await orders.reverse(conn, ctx, order_id, body.reason, body.ingredients)
+    return OrderDetail(**row)
+
+
+# S2b · table QR orders on the open bill (FR10.10) ------------------------------------------
+
+
+@router.post("/orders/{order_id}/accept")
+async def order_accept(order_id: UUID, request: Request, user: TenantUser) -> OrderDetail:
+    """S2b "Terima · masuk bill": joins the table's open bill (opened if none), `confirmed`."""
+    ctx = user.actor()
+    async with db.transaction(_pool(request), ctx) as conn:
+        row = await orders.accept_into_bill(conn, ctx, order_id)
+    return OrderDetail(**row)
+
+
+@router.post("/orders/{order_id}/reject")
+async def order_reject(
+    order_id: UUID, body: RejectIn, request: Request, user: TenantUser
+) -> OrderDetail:
+    """S2b "Tolak": reason required; cancelled, stock returned, the chat shows the reason."""
+    if not body.reason.strip():
+        raise ApiError(422, "reason_required", "a reason is required to reject an order")
+    ctx = user.actor()
+    async with db.transaction(_pool(request), ctx) as conn:
+        row = await orders.reject(conn, ctx, order_id, body.reason)
     return OrderDetail(**row)

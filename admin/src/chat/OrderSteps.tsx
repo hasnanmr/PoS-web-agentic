@@ -363,15 +363,16 @@ export function FulfillmentChoice({ value, deliveryFee, onPick }: {
 }
 
 /** C8 table QR: eat here or take away; a takeaway order still carries the table. */
-export function TableChoice({ value, onPick }: {
-  value: 'dine_in' | 'takeaway' | null; onPick: (v: 'dine_in' | 'takeaway') => void
+export function TableChoice({ value, takeaway = true, onPick }: {
+  value: 'dine_in' | 'takeaway' | null; takeaway?: boolean; onPick: (v: 'dine_in' | 'takeaway') => void
 }) {
+  // C8b: an outlet without a static QRIS takes dine-in on the open bill only ("Bawa pulang" is paid first).
   return (
     <Bubble>
-      <p className="mb-2">Makan di sini atau dibawa pulang?</p>
-      <div className="grid grid-cols-2 gap-2">
+      <p className="mb-2">{takeaway ? 'Makan di sini atau dibawa pulang?' : 'Pesanan untuk makan di sini ya.'}</p>
+      <div className={`grid gap-2 ${takeaway ? 'grid-cols-2' : 'grid-cols-1'}`}>
         <Choice className="text-center" selected={value === 'dine_in'} onClick={() => onPick('dine_in')}>🍽 Makan di sini</Choice>
-        <Choice className="text-center" selected={value === 'takeaway'} onClick={() => onPick('takeaway')}>🛍 Bawa pulang</Choice>
+        {takeaway && <Choice className="text-center" selected={value === 'takeaway'} onClick={() => onPick('takeaway')}>🛍 Bawa pulang</Choice>}
       </div>
     </Bubble>
   )
@@ -479,11 +480,28 @@ function maskPhone(phone: string): string {
   return digits.length >= 8 ? `${digits.slice(0, 4)}-xxxx-${digits.slice(-3)}` : phone
 }
 
-export function SummaryCard({ quote, mode, details, tableName, tableType = 'dine_in', items, onEdit }: {
+export function SummaryCard({ quote, mode, details, tableName, tableType = 'dine_in', openBill = false, items, onEdit }: {
   quote: ChatQuote | null; mode: 'pickup' | 'delivery' | 'table'; details: Details; tableName: string | null
   tableType?: 'dine_in' | 'takeaway'
+  /** C8b: the order goes on the table's open bill; PB1 is counted once on the bill, paid at the counter. */
+  openBill?: boolean
   items: string[]; onEdit: () => void
 }) {
+  if (openBill) {
+    return (
+      <Bubble>
+        <p className="mb-1 font-semibold">Ringkasan pesanan</p>
+        <p className="mb-1">Makan di sini · {tableName} · a.n. {details.name}</p>
+        <ul className="mb-2 text-[12px] text-text-muted">{items.map((t, i) => <li key={i}>{t}</li>)}</ul>
+        {quote ? (
+          <p className="text-[12px]">Subtotal {formatRupiah(quote.subtotal)} · masuk bill {tableName}</p>
+        ) : (
+          <p className="text-[12px] text-text-muted">Menghitung total…</p>
+        )}
+        <p className="mt-2 rounded-lg bg-page px-2 py-1.5 text-[12px]">🧾 Bayar di kasir setelah selesai — tidak perlu bayar sekarang</p>
+      </Bubble>
+    )
+  }
   return (
     <Bubble>
       <p className="mb-1 font-semibold">Ringkasan pesanan</p>

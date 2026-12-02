@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 
 const STATUS_WORD: Record<string, string> = {
   pending_payment: 'Menunggu pembayaran',
+  pending_acceptance: 'Menunggu diterima staf',
   confirmed: 'Pembayaran dikonfirmasi',
   preparing: 'Sedang disiapkan',
   ready: 'Siap',
@@ -12,8 +13,9 @@ const STATUS_WORD: Record<string, string> = {
   cancelled: 'Dibatalkan',
 }
 
-export function statusWord(status: string, payment: string): string {
+export function statusWord(status: string, payment: string, flow: string = 'pay_first'): string {
   if (status === 'pending_payment' && payment === 'proof_submitted') return 'Menunggu konfirmasi staf'
+  if (status === 'confirmed' && flow === 'open_bill') return 'Diterima · masuk bill'
   return STATUS_WORD[status] ?? status
 }
 
