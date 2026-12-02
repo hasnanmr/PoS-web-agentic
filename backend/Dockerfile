@@ -21,6 +21,10 @@ COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY app ./app
+# Alembic migrations: Railway's pre-deploy command (railway.toml) applies them from this
+# image, inside Railway's private network, where the on-prem database is reachable.
+COPY alembic.ini ./
+COPY migrations ./migrations
 
 RUN useradd --create-home --uid 10001 appuser
 USER appuser

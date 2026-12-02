@@ -1,12 +1,12 @@
-# CI (T-009): migrations, SQL tests (schema, RLS, token hook), backend tests and lint,
+# CI (T-009): migrations, SQL tests (schema, RLS, caller lookup), backend tests and lint,
 # API contract check, and the admin app build. Runs on every push and pull request.
 #
-# CD: on every push to main (each merged PR), once CI is green, pending Alembic migrations
-# (backend/migrations) are applied to the hosted database, then BOTH services are redeployed
-# to Railway (backend/ -> "backend", admin/ -> "admin"). Needs the repository secrets
-# RAILWAY_TOKEN (project token of the Railway environment) and SUPABASE_DB_URL (session
-# pooler connection string of the hosted project, owner role `postgres`, with the database
-# password); see README "Deployment".
+# CD: on every push to main (each merged PR), once CI is green, BOTH services are redeployed
+# to Railway (backend/ -> "backend", admin/ -> "admin"). Pending Alembic migrations
+# (backend/migrations) are applied by the backend's Railway pre-deploy command
+# (backend/railway.toml): the on-prem database is reachable only from Railway's private
+# network (ADR 0002), not from GitHub runners. Needs the repository secret RAILWAY_TOKEN
+# (project token of the Railway environment); see README "Deployment".
 name: CI
 
 on:
@@ -148,9 +148,10 @@ jobs:
         run: pnpm audit --registry https://registry.npmjs.org --audit-level=high
 
   # CD on every push to main (a merged PR), once CI is green:
-  #   snapshot -> migrate -> deploy backend + admin -> smoke test
-  # If a deploy or the smoke test fails after the migration succeeded, both services are
-  # rolled back to the snapshot (the database stays migrated: migrations are additive).
+  #   snapshot -> deploy backend (pre-deploy: migrate) + admin -> smoke test
+  # If a deploy or the smoke test fails, both services are rolled back to the snapshot (the
+  # database stays migrated: migrations are additive). A failed migration stops the backend
+  # deploy on Railway, so the old backend keeps serving and the smoke test fails.
   snapshot:
     name: Snapshot running deployments
     needs: [backend, admin, security]
@@ -168,7 +169,7 @@ jobs:
       - name: Install Railway CLI
         run: npm install -g "$RAILWAY_CLI"
       # Fails the run before anything changes if the Railway API is not usable, so we never
-      # migrate and deploy without a way back.
+      # deploy (and migrate) without a way back.
       - id: snap
         name: Record what serves now
         run: |
@@ -183,33 +184,9 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "backend: ${backend_id:-none} (${backend_sha:-?}) · admin: ${admin_id:-none} (${admin_sha:-?})"
 
-  migrate:
-    name: Migrate database (Alembic)
-    needs: [snapshot]
-    runs-on: ubuntu-latest
-    env:
-      MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          working-directory: backend
-      - name: Backend dependencies
-        working-directory: backend
-        run: uv sync --locked
-      - name: Check the secret
-        run: |
-          if [ -z "$MIGRATION_DATABASE_URL" ]; then
-            echo "::error::Repository secret SUPABASE_DB_URL is not set (see README 'Deployment')"; exit 1
-          fi
-      # Prints current and head; applies only pending revisions (a no-op at head).
-      - name: Upgrade to head
-        working-directory: backend
-        run: uv run python -m app.tools.migrate
-
   deploy-backend:
-    name: Deploy backend to Railway
-    needs: [migrate]
+    name: Deploy backend to Railway (pre-deploy migrates)
+    needs: [snapshot]
     runs-on: ubuntu-latest
     env:
       RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
@@ -224,7 +201,7 @@ jobs:
 
   deploy-admin:
     name: Deploy admin to Railway
-    needs: [migrate]
+    needs: [snapshot]
     runs-on: ubuntu-latest
     env:
       RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
@@ -251,11 +228,11 @@ jobs:
 
   rollback:
     name: Roll back deployments
-    needs: [snapshot, migrate, deploy-backend, deploy-admin, smoke]
-    # Only after a successful migration (before it, nothing changed) and only when a deploy
-    # or the smoke test failed or was cancelled.
+    needs: [snapshot, deploy-backend, deploy-admin, smoke]
+    # Only after a successful snapshot (before it, nothing changed) and only when a deploy or
+    # the smoke test failed or was cancelled.
     if: >-
-      always() && needs.migrate.result == 'success' && (
+      always() && needs.snapshot.result == 'success' && (
         needs.deploy-backend.result != 'success' ||
         needs.deploy-admin.result != 'success' ||
         needs.smoke.result != 'success')
@@ -278,7 +255,7 @@ jobs:
         run: |
           {
             echo "## Deployment rolled back"
-            echo "Deploy or smoke test failed for \`$GITHUB_SHA\` after the migration succeeded."
+            echo "Deploy or smoke test failed for \`$GITHUB_SHA\` (see the backend pre-deploy log for migrations)."
             echo ""
             echo "| Service | Rolled back to deployment | Commit |"
             echo "|---|---|---|"

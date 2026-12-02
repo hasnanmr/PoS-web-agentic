@@ -39,11 +39,8 @@ enable_signup = false
 enable_signup = false
 enable_confirmations = true
 
-# Custom access token hook adds tenant_id and app_role claims (T-113).
-# The function is created by migration 20261117000900_auth_roles_hook.sql.
-[auth.hook.custom_access_token]
-enabled = true
-uri = "pg-functions://postgres/app/custom_access_token_hook"
+# No custom access token hook: the app database is on-prem (ADR 0002), so the backend
+# looks up tenant and role by user id (app.auth_principal). Supabase only proves identity.
 
 [storage]
 enabled = true

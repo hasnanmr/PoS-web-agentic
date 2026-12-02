@@ -160,18 +160,19 @@ On every push to `main` (each merged PR), CI runs first. If it is green:
 
 1. **Snapshot running deployments**: records the backend and admin deployments serving now
    (Railway API). If the API is not usable, the run stops here and nothing changes.
-2. **Migrate database (Alembic)**: `python -m app.tools.migrate` applies pending revisions
-   from `backend/migrations` to the hosted Supabase database. It prints the current revision
-   and the head, and does nothing when the database is already at head.
-3. **Deploy backend** and **Deploy admin**: both services are always redeployed. CI stamps
+2. **Deploy backend** and **Deploy admin**: both services are always redeployed. The backend's
+   Railway **pre-deploy command** (`backend/railway.toml`) runs `python -m app.tools.migrate`
+   first: it applies pending revisions from `backend/migrations` to the on-prem database
+   (ADR 0002), printing the current revision and the head, and does nothing at head. If it
+   fails, Railway does not switch to the new deployment. CI stamps
    the commit into each build (`backend/app/BUILD_SHA`, returned as `version` by `/healthz`
    and `/readyz`; `admin/public/version.txt`).
-4. **Smoke test production** (`scripts/ci/smoke.sh`), retried for up to 5 minutes:
+3. **Smoke test production** (`scripts/ci/smoke.sh`), retried for up to 5 minutes:
    - backend `/readyz` is healthy and reports this commit;
    - `/api/v1/me` returns 401 without a token;
    - admin `/` serves the app and `/version.txt` is this commit.
-5. **Roll back deployments** (`scripts/ci/rollback.sh`): runs only when the migration
-   succeeded and a deploy or the smoke test failed. It rolls **both** services back to the
+4. **Roll back deployments** (`scripts/ci/rollback.sh`): runs when a deploy or the smoke test
+   failed (a failed migration shows up here as an old backend version). It rolls **both** services back to the
    snapshot and verifies them with the smoke test. The database is not rolled back
    (migrations are additive and forward-only), and the run stays red.
 
@@ -186,9 +187,10 @@ One-time setup:
    environment.
 3. GitHub: Settings -> Secrets and variables -> Actions -> new secret `RAILWAY_TOKEN`.
 4. Do **not** also connect the services to the GitHub repo in Railway, or each push deploys twice.
-5. GitHub: new secret `SUPABASE_DB_URL`, the **session pooler** connection string of the hosted
-   project (Supabase dashboard -> Connect -> Session pooler, port 5432, IPv4), with the database
-   password filled in: `postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres`.
+5. Database: the on-prem Postgres behind the `postgres-proxy` service. Set `DATABASE_URL`
+   (`app_backend`) and `MIGRATION_DATABASE_URL` (owner role) on `backend`; see
+   [docs/operations/onprem-database.md](docs/operations/onprem-database.md). The old GitHub
+   secret `SUPABASE_DB_URL` is no longer used.
 
 Migrations must stay additive (new tables/columns, no drops or renames in the same release),
 because they are applied before the new backend replaces the old one.
@@ -203,9 +205,10 @@ file timestamps; the chain is forward-only.
 - New migration: `make db-new name=add_something`, then write the SQL file.
 - Local DB: `make db-migrate` (or `make db-reset` to rebuild).
 - Any DB: `MIGRATION_DATABASE_URL=<owner URL> uv run python -m app.tools.migrate [--dry-run | --check]`.
-- The hosted database was migrated with the Supabase CLI up to `20261118000310`. On the first
-  Alembic run, `app.tools.migrate` stamps the newest version found in
-  `supabase_migrations.schema_migrations`, then applies only later revisions.
+- Production: the backend's Railway pre-deploy command, against the on-prem database (ADR 0002).
+- The old Supabase database was migrated with the Supabase CLI up to `20261118000310`;
+  `app.tools.migrate` still adopts such a history (stamps the newest version found in
+  `supabase_migrations.schema_migrations`) if it ever meets one.
 - Alembic keeps its version in schema `alembic` (not exposed by the Data API).
 The WhatsApp worker will be a separate Railway service using the backend image with start
 command `python -m app.worker.main`.

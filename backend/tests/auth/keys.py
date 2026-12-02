@@ -52,6 +52,8 @@ def make_token(
     key: Any = PRIVATE_KEY,
     alg: str = "ES256",
 ) -> str:
+    # tenant_id/app_role are legacy hook claims: the backend ignores them (ADR 0002) and
+    # takes tenant and role from the database. Kept so tests can prove forged claims lose.
     now = int(time.time())
     claims: dict[str, Any] = {
         "sub": sub,
