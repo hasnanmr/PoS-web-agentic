@@ -116,6 +116,12 @@ def fresh(ctx: dict[str, Any]) -> Iterator[None]:
         " and status not in ('completed', 'cancelled')",
         (ctx["tenant"],),
     )
+    # Completed pay-first orders keep occupying until released (PRD v0.25): age them out.
+    admin_sql(
+        "update app.orders set created_at = now() - interval '13 hours' where tenant_id = %s"
+        " and status = 'completed'",
+        (ctx["tenant"],),
+    )
     admin_sql(
         "update app.bills set status = 'voided' where tenant_id = %s and status = 'open'",
         (ctx["tenant"],),
@@ -227,11 +233,22 @@ def test_qr_order_blocks_bookings_today_until_finished(client, ctx) -> None:
     assert occ is not None and occ["open_orders"] == 1 and occ["bill_id"] is None
     assert occ["allowed_actions"] == ["release"]
     assert _occupancy(_board(client, ctx, _tomorrow().date()), ctx, "M05") is None
-    # Completed (paid and served) → free again.
+    # Completed (paid and served) → still occupied: the guests are eating (PRD v0.25).
     admin_sql(
         "update app.orders set status = 'completed', payment_status = 'paid' where id = %s",
         (order,),
     )
+    res = _book(client, ctx, start, table_id=ctx["tables"]["M05"])
+    assert res.status_code == 409 and res.json()["error"]["code"] == "table_occupied"
+    occ = _occupancy(_board(client, ctx), ctx, "M05")
+    assert occ is not None and occ["open_orders"] == 1
+    # Kosongkan meja when they leave → free again.
+    res = client.post(
+        f"/api/v1/ops/tables/{ctx['tables']['M05']}/release-occupancy",
+        headers=ctx["staff"],
+        json={"reason": "tamu sudah pulang"},
+    )
+    assert res.status_code == 204, res.text
     res = _book(client, ctx, start, table_id=ctx["tables"]["M05"])
     assert res.status_code == 201, res.text
 
@@ -333,7 +350,8 @@ def test_release_override_until_a_new_order(client, ctx) -> None:
     assert admin_sql("select status::text from app.orders where id = %s", (order,)) == [("ready",)]
     audit = admin_sql(
         "select actor_id, reason, data->'order_ids' from app.audit_events"
-        " where action = 'table.occupancy_released' and entity_id = %s",
+        " where action = 'table.occupancy_released' and entity_id = %s"
+        " order by created_at desc limit 1",  # earlier tests may release this table too
         (table,),
     )
     assert audit == [(STAFF, "Tamu sudah pulang", [order])]

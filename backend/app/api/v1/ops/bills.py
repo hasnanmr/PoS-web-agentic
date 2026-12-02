@@ -56,6 +56,9 @@ class BillOrder(BaseModel):
     created_at: datetime
     status: str
     line_total: int
+    customer_name: str | None = Field(
+        default=None, description='Table QR orders: S5 "QR · <nama>" (FR10.10)'
+    )
     items: list[BillItem]
 
 

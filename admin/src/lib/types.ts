@@ -43,6 +43,8 @@ export interface OutletDetail {
   catalog_synced_at: string | null
   order_prefix: string
   payment_mode: PaymentMode
+  /** O3 "Order QR meja" (PRD v0.24, FR10.10): applies only while payment_mode is open_bill. */
+  table_qr_mode: PaymentMode
   pb1_enabled: boolean
   pb1_rate_bps: number | null
   delivery_fee: number
@@ -250,7 +252,7 @@ export interface OrderCreated {
 }
 
 export type OrderStatus =
-  | 'pending_payment' | 'confirmed' | 'preparing' | 'ready' | 'out_for_delivery' | 'served' | 'completed' | 'cancelled'
+  | 'pending_payment' | 'pending_acceptance' | 'confirmed' | 'preparing' | 'ready' | 'out_for_delivery' | 'served' | 'completed' | 'cancelled'
 export type PaymentStatus = 'unpaid' | 'proof_submitted' | 'paid' | 'refunded'
 
 export interface OrderCard {
@@ -283,9 +285,13 @@ export interface OrderCard {
   created_at: string
   auto_cancel_at: string | null
   allowed_actions: string[]
+  /** S2b, pending_acceptance only: the table's open bill, or null → "Terima" opens a new one. */
+  bill_preview?: { bill_id: string; running_total: number; order_count: number } | null
 }
 
 export interface Board {
+  /** S2b "Perlu diterima": table QR orders waiting for staff (PRD v0.24, FR10.10). */
+  awaiting_acceptance?: OrderCard[]
   awaiting_payment: OrderCard[]
   confirmed: OrderCard[]
   preparing: OrderCard[]
@@ -336,6 +342,8 @@ export interface BillDetail {
   status: string
   opened_at: string
   orders: { id: string; order_no: string; channel: string; created_at: string; status: string; line_total: number;
+    /** Table QR orders: S5 "QR · <nama>" (PRD v0.24). */
+    customer_name?: string | null
     items: { name: string; quantity: number; addons: string }[] }[]
   subtotal: number
   pb1_rate_bps: number | null
@@ -805,7 +813,17 @@ export interface ReservationRow {
   source: 'whatsapp' | 'phone' | 'in_person' | 'walk_in' | 'web_chat'
   hold_until: string | null
   no_show_at: string | null
+  /** A booked reservation today whose table is occupied now (FR9.11): S6b "⚠ meja terisi". */
+  table_occupied?: boolean
   allowed_actions: ReservationAction[]
+}
+
+/** FR9.11 occupancy of a table right now (today only): S6b / M4b "Kosongkan meja". */
+export interface TableOccupancy {
+  since: string
+  bill_id: string | null
+  open_orders: number
+  allowed_actions: 'release'[]
 }
 
 export interface ReservationBoard {
@@ -819,7 +837,7 @@ export interface ReservationBoard {
     booking_window_days: number
     hold_minutes: number
   }
-  tables: { id: string; name: string; capacity: number; area: string | null; is_bookable: boolean }[]
+  tables: { id: string; name: string; capacity: number; area: string | null; is_bookable: boolean; occupancy?: TableOccupancy | null }[]
   reservations: ReservationRow[]
 }
 

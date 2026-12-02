@@ -63,6 +63,7 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | S5b Popup Pembayaran QRIS untuk satu bagian (QRIS statis, item + PB1 + total bagian saja, "ketik nominal tepat", checklist cek mutasi merchant, "Pembayaran selesai · bagian N") | US-064 | T-137, T-138 |
 | S5c Open Bills setelah split sebagian (sisa di kartu, item lunas bertanda bagian, Sudah dibayar / Sisa, daftar bagian + "Batalkan…", "Bayar sisa", "Split lagi") | US-064, US-020 | T-137, T-138 |
 | S6 Reservasi & Meja (today) | US-024, US-026, US-027 | T-062, T-063, T-064, T-070 |
+| S6b Reservasi & Meja — meja terisi dari pesanan / open bill (bar teal "sejak HH:MM"), "Kosongkan meja" per baris + detail dengan alasan opsional, booking hari ini di meja terisi ditandai merah (FR9.11, PRD v0.25) | US-068, US-027 | T-149, T-153 |
 | S7 Stok & Pergerakan (+ tombol "+ Catat produksi" di header dan tipe Produksi; bahan setengah jadi berlabel "· setengah jadi"; menu terdampak "lewat <bahan setengah jadi>") | US-006, US-007 | T-020, T-022, T-069, T-150 |
 | S7b Stok — Catat produksi bahan setengah jadi (dibuka dari "+ Catat produksi" atau chip Produksi; jumlah batch, hasil, bahan baku terpakai, riwayat produksi/pakai) | US-006 | T-150 |
 | S8 Shift Kasir & Blind Count | US-018, US-030 | T-039, T-040, T-070 |
@@ -100,6 +101,7 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | M3a Split bill per item (mobile, sama dengan S5a, bar bawah "Bayar bagian …") | US-064, US-035 | T-138 |
 | M3b Bayar bagian dengan QRIS (mobile, bottom sheet sama dengan S5b) | US-064, US-035 | T-138 |
 | M4 Reservasi hari ini | US-026, US-027, US-035 | T-070, T-072 |
+| M4b Reservasi hari ini — kartu meja terisi di atas daftar dengan "Kosongkan meja", booking di meja terisi ditandai (sama dengan S6b) | US-068, US-035 | T-153 |
 | M5 Stok (bar "+ Catat produksi" di atas bar bawah "+ Catat pergerakan") | US-006, US-007, US-035 | T-069, T-072 |
 | M5b Catat produksi (mobile, sama dengan S7b) | US-006, US-035 | T-150 |
 | M6 Absensi Saya (own history) | US-035, US-053 | T-072, T-117 |

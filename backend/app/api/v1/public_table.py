@@ -10,6 +10,7 @@ status, payment) live in `public_chat.py`.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Request, Response, status
@@ -21,6 +22,7 @@ from app.api.v1 import public_chat as chat
 from app.api.v1.public_chat import ChatOutlet, LineIn, PrivacyNotice, WebOrderCreated
 from app.core import orders, web_chat
 from app.core import table_qr as core
+from app.core.errors import NotFoundError
 
 router = APIRouter(prefix="/api/v1/public/t", tags=["public: web chat from a table QR (C8)"])
 
@@ -54,7 +56,16 @@ class TableOut(BaseModel):
 class TablePage(BaseModel):
     outlet: ChatOutlet
     table: TableOut
-    web_ordering: bool = Field(description='False without a static QRIS: "Pesan di kasir"')
+    web_ordering: bool = Field(
+        description='False without a static QRIS: "Pesan di kasir" (unless table_qr_flow is'
+        " open_bill, which is paid at the counter)"
+    )
+    table_qr_flow: Literal["pay_first", "open_bill"] = Field(
+        description='C8 (pay first, QRIS) or C8b (open bill: "Kirim pesanan", staff accept first)'
+    )
+    takeaway_available: bool = Field(
+        description='"Bawa pulang" is paid first, so it needs the static QRIS'
+    )
     agent_enabled: bool = Field(
         description="Free-text agent (C9/C14) is set up (OPENAI_BASE_URL + MODEL_NAME)"
     )
@@ -69,10 +80,14 @@ async def table_page(token: str, request: Request) -> TablePage:
     async with db.transaction(chat.pool(request), scope.actor()) as conn:
         await web_chat.expire_unpaid(conn, scope.actor(), scope.outlet_id)
         info = await web_chat.outlet_info(conn, scope)
+        flow = await web_chat.table_qr_flow(conn, scope)
+        ordering = await web_chat.can_order(conn, scope, "dine_in")
     return TablePage(
         outlet=ChatOutlet(**info),
         table=TableOut(name=ref.table_name, area=ref.area),
-        web_ordering=scope.web_ordering,
+        web_ordering=ordering,
+        table_qr_flow=flow,
+        takeaway_available=scope.has_qris,
         agent_enabled=chat.agent_enabled(request),
         privacy_notice=chat.privacy_notice(),
     )
@@ -143,3 +158,48 @@ async def place_order(
     return await chat.create_order(
         request, response, scope, idempotency_key, order_key, body, build
     )
+
+
+# C7c Bill meja (FR10.10) -------------------------------------------------------------------------
+
+
+class BillLine(BaseModel):
+    name: str
+    quantity: int
+    addons: list[str]
+    line_total: int
+
+
+class TableBill(BaseModel):
+    status: Literal["open", "closed"]
+    opened_at: datetime | None = None
+    order_count: int | None = None
+    items: list[BillLine] = Field(default_factory=list)
+    subtotal: int | None = None
+    pb1_amount: int | None = None
+    total: int | None = None
+    paid_amount: int | None = None
+    remaining: int | None = None
+    timezone: str | None = None
+
+
+@router.get("/{token}/bill")
+async def table_bill(
+    token: str,
+    request: Request,
+    order_key: str | None = Header(
+        default=None,
+        alias="X-Order-Key",
+        description="The access key of a table QR order staff accepted onto this bill",
+    ),
+) -> TableBill:
+    """C7c: the table's open bill (items, PB1, total, paid, left; no names, no actions), only
+    for a phone with an accepted order on it. Closed → `{status: closed}`; otherwise
+    `bill_not_available` (404). Polled with C7."""
+    scope = await current_scope(token, request)
+    async with db.transaction(chat.pool(request), scope.actor()) as conn:
+        try:
+            row = await web_chat.table_bill(conn, scope, order_key)
+        except NotFoundError:
+            raise ApiError(404, "bill_not_available", "bill meja belum bisa dilihat") from None
+    return TableBill(**row)

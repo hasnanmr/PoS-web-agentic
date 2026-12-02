@@ -28,6 +28,8 @@ _NEXT: dict[Flow, dict[str, tuple[str, ...]]] = {
         "ready": ("completed",),
     },
     "open_bill": {
+        # Table QR order waiting for staff (FR10.10): only accept_into_bill / reject move it.
+        "pending_acceptance": (),
         "confirmed": ("preparing",),
         "preparing": ("ready",),
         "ready": ("served",),
@@ -67,9 +69,13 @@ def next_statuses(order: Mapping[str, Any]) -> tuple[str, ...]:
 
 def allowed_actions(order: Mapping[str, Any]) -> list[str]:
     """Target statuses plus `cancel` (unpaid) or `reversal` (paid), and `qris_check` for a
-    paid QRIS order that staff have not yet matched against the receiving account."""
+    paid QRIS order that staff have not yet matched against the receiving account. A table QR
+    order waiting for staff (`pending_acceptance`, FR10.10) offers `accept_into_bill` and
+    `reject` only (S2b "Terima" / "Tolak")."""
     if order["status"] in FINAL and order["payment_status"] != "paid":
         return []
+    if order["status"] == "pending_acceptance":
+        return ["accept_into_bill", "reject"]
     actions = list(next_statuses(order)) if order["status"] not in FINAL else []
     if order["payment_status"] in ("unpaid", "proof_submitted") and order["status"] not in FINAL:
         actions.append("cancel")

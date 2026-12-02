@@ -397,6 +397,18 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
   - Tidak ada deposit reservasi.
 - **Traceability:** FR9.7, FR9.10, AC9.8, AC9.10
 
+### US-068 — Mengosongkan meja setelah tamu pulang
+
+**Sebagai** staf, **saya ingin** melihat meja mana yang terisi dari pesanan atau open bill dan mengosongkannya saat tamu pulang, **sehingga** meja bisa dibooking lagi hari itu tanpa menunggu 12 jam.
+
+- **Fase/Prioritas:** MVP / P0
+- **Acceptance criteria:**
+  - Di S6 (hari ini) meja terisi menampilkan "Terisi dari pesanan" atau "Terisi dari open bill", sejak jam berapa, jumlah pesanan, dan tombol "Kosongkan meja"; M4 menampilkan kartu meja terisi di atas daftar booking.
+  - Pesanan bayar dulu tetap membuat meja terisi setelah "Selesai" (makanan diantar, tamu masih makan) sampai staf menekan Kosongkan meja; meja open bill kosong sendiri saat bill ditutup atau di-void.
+  - Kosongkan meja meminta konfirmasi dengan alasan opsional; pesanan, bill, dan pembayaran tidak berubah; audit log mencatat siapa, kapan, dan alasannya. Pesanan atau bill baru di meja itu membuatnya terisi lagi.
+  - Booking hari ini di meja terisi diberi tanda "⚠ meja terisi · pindahkan meja".
+- **Traceability:** FR9.11, AC9.14, AC9.18, AC9.20, AC9.21 · wireframe S6b, M4b
+
 ## Epic F — Rekomendasi produk
 
 ### US-028 — Menampilkan owner's picks dan best sellers

@@ -7,7 +7,10 @@ that tenant, touching only that outlet's menu and QRIS and the orders placed fro
 
 Rules (PRD §5.2, §5.6, §5.12; docs/architecture/screen-endpoint-map.md → C1-C15):
 
-- Web chat orders are always paid first with the outlet's static QRIS and never join a bill.
+- Web chat orders are paid first with the outlet's static QRIS and don't join a bill — except
+  dine-in table QR orders at an outlet whose "Order QR meja" setting is open bill (FR10.10):
+  they wait in `pending_acceptance` until staff accept them onto the table's bill, and a phone
+  with an accepted order on that bill can read the table's bill (`table_bill`).
 - Each order gets an access key returned once to the phone; only its SHA-256 is stored. Reading
   or acting on an order needs that key (FR2.15), and the order must belong to this scope.
 - "Saya sudah bayar" is a proof without a screenshot (`customer_claim`): `proof_submitted`
@@ -34,6 +37,7 @@ from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from app.core import bills as bills_core
 from app.core import crypto, orders
 from app.core.actor import ActorContext
 from app.core.errors import ConflictError, NotFoundError, ValidationFailedError
@@ -48,6 +52,7 @@ READABLE_AFTER_FINAL = timedelta(hours=1)
 # A cart with no activity for this long is emptied (FR6.2, AC6.5).
 CART_IDLE = timedelta(hours=2)
 AUTO_CANCEL_REASON = "Batal otomatis: belum dibayar sebelum batas waktu"
+NOT_ACCEPTED_REASON = "Batal otomatis: belum diterima staf sebelum batas waktu"
 CUSTOMER_CANCEL_REASON = "Dibatalkan pelanggan dari web chat"
 PRIVACY_NOTICE_VERSION = "2026-11-20"
 
@@ -191,22 +196,31 @@ def _is_open(rows: list[tuple[int, Any, Any]], now: datetime) -> bool:
 
 async def expire_unpaid(conn: AsyncConnection, ctx: ActorContext, outlet_id: UUID) -> int:
     """Cancel this outlet's web chat orders still unpaid past the limit; stock returns. Orders
-    whose customer tapped "Saya sudah bayar" wait for staff instead."""
+    whose customer tapped "Saya sudah bayar" wait for staff instead. Table QR orders still
+    waiting for staff acceptance (FR10.10) use the same limit."""
     cur = await conn.execute(
         """
-        select o.id from app.orders o join app.outlets ou on ou.id = o.outlet_id
+        select o.id, o.status::text from app.orders o join app.outlets ou on ou.id = o.outlet_id
         where o.outlet_id = %s and o.channel in ('web_table', 'web_online')
-          and o.status = 'pending_payment' and o.payment_status = 'unpaid'
+          and o.status in ('pending_payment', 'pending_acceptance')
+          and o.payment_status = 'unpaid'
           and o.created_at + make_interval(mins => ou.unpaid_timeout_minutes) <= now()
         order by o.created_at
         for update of o skip locked
         """,
         (outlet_id,),
     )
-    ids = [r[0] for r in await cur.fetchall()]
-    for order_id in ids:
-        await orders.cancel(conn, ctx, order_id, AUTO_CANCEL_REASON)
-    return len(ids)
+    rows = await cur.fetchall()
+    for order_id, status in rows:
+        waiting = status == "pending_acceptance"
+        await orders.cancel(
+            conn,
+            ctx,
+            order_id,
+            NOT_ACCEPTED_REASON if waiting else AUTO_CANCEL_REASON,
+            allow_pending_acceptance=waiting,
+        )
+    return len(rows)
 
 
 # Customer details (FR12.1) ----------------------------------------------------------------------
@@ -294,16 +308,38 @@ async def _web_order(
     return row
 
 
+async def table_qr_flow(
+    conn: AsyncConnection, scope: ChatScope
+) -> Literal["pay_first", "open_bill"]:
+    """C8 vs C8b: how a dine-in order from this table is handled (FR10.10). Always `pay_first`
+    for the outlet link."""
+    if scope.table_id is None:
+        return "pay_first"
+    return await orders.outlet_table_qr_flow(conn, scope.outlet_id)
+
+
+async def can_order(
+    conn: AsyncConnection, scope: ChatScope, fulfillment: str | None = None
+) -> bool:
+    """Ordering needs the static QRIS (FR2.13), except a dine-in table order that goes on the
+    open bill, which is paid at the counter (FR10.10)."""
+    if scope.has_qris:
+        return True
+    return fulfillment != "takeaway" and await table_qr_flow(conn, scope) == "open_bill"
+
+
 async def place_order(
     conn: AsyncConnection, ctx: ActorContext, scope: ChatScope, draft: orders.WebOrder
 ) -> dict[str, Any]:
-    if not scope.web_ordering:
+    fulfillment = draft.table_type if scope.table_id is not None else draft.fulfillment
+    if not await can_order(conn, scope, fulfillment):
         raise ConflictError(
             "web_ordering_unavailable", "this outlet takes orders at the counter only"
         )
     created = await orders.create_web_order(conn, ctx, scope.outlet_id, draft)
     cur = await conn.execute("select created_at from app.orders where id = %s", (created["id"],))
     created_at = (await cur.fetchone())[0]  # type: ignore[index]
+    # Pay-first: the payment deadline. Open bill: the deadline for staff to accept (FR10.10).
     created["pay_by"] = created_at + timedelta(minutes=scope.unpaid_timeout_minutes)
     return created
 
@@ -316,8 +352,8 @@ async def order_status(
     detail = await orders.detail(conn, order_id)
     cur = conn.cursor(row_factory=dict_row)
     await cur.execute(
-        "select o.type::text as type, o.delivery_address, o.delivery_fee"
-        " from app.orders o where o.id = %s",
+        "select o.type::text as type, o.delivery_address, o.delivery_fee,"
+        " o.payment_mode::text as payment_mode from app.orders o where o.id = %s",
         (order_id,),
     )
     extra = await cur.fetchone()
@@ -329,16 +365,24 @@ async def order_status(
     )
     proof = await cur.fetchone()
     cancel_reason = None
+    staff_reject_reason = None
+    accepted_at = None
     for e in detail["events"]:
         if e["to"] == "cancelled" and e["reason"]:
             cancel_reason = e["reason"]
+        if e["kind"] == "rejected":  # S2b "Tolak" (FR10.10)
+            staff_reject_reason = e["reason"]
+        if e["kind"] == "accepted_into_bill":
+            accepted_at = e["at"]
     events = [
         {"status": e["to"], "at": e["at"]}
         for e in detail["events"]
-        if e["to"] and e["kind"] in ("created", "status_changed", "proof_rejected")
+        if e["to"]
+        and e["kind"]
+        in ("created", "status_changed", "proof_rejected", "accepted_into_bill", "rejected")
     ]
     claimed_at = proof["received_at"] if proof and proof["kind"] == "customer_claim" else None
-    rejected = proof is not None and proof["status"] == "rejected"
+    rejected = (proof is not None and proof["status"] == "rejected") or bool(staff_reject_reason)
     return {
         "id": detail["id"],
         "order_no": detail["order_no"],
@@ -366,8 +410,17 @@ async def order_status(
         "pb1_amount": detail["pb1_amount"],
         "delivery_fee": extra["delivery_fee"],
         "total": detail["total"],
-        "reject_reason": proof["rejection_reason"] if rejected else None,
+        "reject_reason": (
+            staff_reject_reason or (proof["rejection_reason"] if proof else None)
+            if rejected
+            else None
+        ),
         "cancel_reason": None if rejected else cancel_reason,
+        # "open_bill": a table QR order that goes on the table's bill after staff accept it
+        # (C7b); "pay_first": the C6 payment step.
+        "flow": "open_bill" if extra["payment_mode"] == "open_bill" else "pay_first",
+        "accepted_at": accepted_at,
+        "on_bill": bool(detail["bill_id"]),
         "events": events,
         "timezone": scope.timezone,
     }
@@ -388,8 +441,8 @@ async def orders_overview(
         await cur.execute(
             "select o.id as order_id, ou.order_prefix, o.order_no, o.type::text as fulfillment,"
             " o.status::text as status, o.payment_status::text as payment_status, o.total,"
-            " o.created_at from app.orders o join app.outlets ou on ou.id = o.outlet_id"
-            " where o.id = %s",
+            " o.created_at, o.payment_mode::text as flow"
+            " from app.orders o join app.outlets ou on ou.id = o.outlet_id where o.id = %s",
             (order_id,),
         )
         row = await cur.fetchone()
@@ -436,17 +489,81 @@ async def claim_payment(
 async def customer_cancel(
     conn: AsyncConnection, ctx: ActorContext, scope: ChatScope, order_id: UUID, key: str | None
 ) -> None:
-    """C6 "Batalkan pesanan": only before "Saya sudah bayar"; afterwards staff decide."""
+    """C6 "Batalkan pesanan": only before "Saya sudah bayar"; afterwards staff decide. C7b: a
+    table QR order on the open bill can be cancelled until staff accept it (FR10.10)."""
     row = await _web_order(conn, scope, order_id, key, lock=True)
     if row["status"] == "cancelled":
         return  # idempotent: a retry after a lost connection
-    if row["status"] != "pending_payment" or row["payment_status"] != "unpaid":
+    waiting = row["status"] == "pending_acceptance"
+    if not waiting and (row["status"] != "pending_payment" or row["payment_status"] != "unpaid"):
         raise ConflictError(
             "order_not_cancellable",
             "the order can no longer be cancelled here; ask the staff",
             {"status": row["status"], "payment_status": row["payment_status"]},
         )
-    await orders.cancel(conn, ctx, order_id, CUSTOMER_CANCEL_REASON)
+    await orders.cancel(
+        conn, ctx, order_id, CUSTOMER_CANCEL_REASON, allow_pending_acceptance=waiting
+    )
+
+
+# C7c table bill (FR10.10) -------------------------------------------------------------------
+
+
+async def table_bill(conn: AsyncConnection, scope: ChatScope, key: str | None) -> dict[str, Any]:
+    """The table's bill, for a phone holding the key of a table QR order that staff accepted
+    onto it: every item on the bill (counter and QR), subtotal, PB1 once on the bill, total,
+    paid so far, what is left. No names, no order numbers, no actions. Once the bill is closed
+    only its status is returned (C7c "sudah lunas"); any other key is `not_found` (ACN6)."""
+    if scope.table_id is None or not key:
+        raise NotFoundError("bill")
+    cur = conn.cursor(row_factory=dict_row)
+    await cur.execute(
+        """
+        select b.id, b.status::text as status
+        from app.orders o join app.bills b on b.id = o.bill_id
+        where o.outlet_id = %s and o.table_id = %s and o.channel = 'web_table'
+          and o.access_key_hash = %s and o.status <> 'cancelled' and b.table_id = %s
+        order by b.opened_at desc limit 1
+        """,
+        (scope.outlet_id, scope.table_id, hash_key(key), scope.table_id),
+    )
+    row = await cur.fetchone()
+    if row is None:
+        raise NotFoundError("bill")
+    if row["status"] != "open":
+        return {"status": "closed"}
+    bill = await bills_core.detail(conn, row["id"])
+    await cur.execute(
+        "select coalesce(sum(amount), 0) as paid from app.payments where bill_id = %s",
+        (row["id"],),
+    )
+    paid = int((await cur.fetchone())["paid"])  # type: ignore[index]
+    await cur.execute(
+        """
+        select i.name, i.quantity, i.line_total,
+               coalesce(array_agg(a.name order by a.name) filter (where a.id is not null),
+                        '{}') as addons
+        from app.order_items i
+        join app.orders o on o.id = i.order_id
+        left join app.order_item_addons a on a.order_item_id = i.id
+        where o.bill_id = %s and o.status <> 'cancelled'
+        group by i.id, o.created_at order by o.created_at, i.name
+        """,
+        (row["id"],),
+    )
+    items = await cur.fetchall()
+    return {
+        "status": "open",
+        "opened_at": bill["opened_at"],
+        "order_count": bill["order_count"],
+        "items": items,
+        "subtotal": int(bill["subtotal"]),
+        "pb1_amount": bill["pb1_amount"],
+        "total": bill["total"],
+        "paid_amount": paid,
+        "remaining": max(bill["total"] - paid, 0),
+        "timezone": scope.timezone,
+    }
 
 
 # Chat session (FR6.2) ---------------------------------------------------------------------------

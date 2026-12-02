@@ -529,3 +529,45 @@ describe('S8 Shift Kasir', () => {
     await waitFor(() => expect(api.calls).toContainEqual(['POST', '/ops/drawers/d1/shifts', { starting_cash: 500000 }]))
   })
 })
+
+describe('S2b Perlu diterima: table QR orders on the open bill (PRD v0.24)', () => {
+  const waiting: OrderCard = { ...CARD, id: 'q1', order_no: '#A-1061', channel: 'web_table', type: 'dine_in',
+    payment_mode: 'open_bill', status: 'pending_acceptance', payment_status: 'unpaid', payment_method: null, table: 'M05',
+    customer_name: 'Rina', note: 'kurang manis', total: 92400, auto_cancel_at: '2026-12-01T12:17:00Z',
+    created_at: '2026-12-01T12:02:00Z', allowed_actions: ['accept_into_bill', 'reject'],
+    bill_preview: { bill_id: 'b1', running_total: 66000, order_count: 2 } }
+  const newBill: OrderCard = { ...waiting, id: 'q2', order_no: '#A-1062', table: 'M08', customer_name: 'Dimas', bill_preview: null }
+
+  it('hides the column when it is empty', async () => {
+    const api = fakeApi({ 'GET /ops/outlets/o-dago/orders/board': { ...EMPTY, awaiting_acceptance: [] } })
+    render(<MemoryRouter><WithSession session={fakeSession('staff', { api })}><OrderBoardPage /></WithSession></MemoryRouter>)
+    await screen.findByRole('region', { name: 'MENUNGGU BAYAR' })
+    expect(screen.queryByRole('region', { name: 'PERLU DITERIMA' })).not.toBeInTheDocument()
+  })
+
+  it('accepts into the table bill and rejects only with a reason', async () => {
+    const api = fakeApi({
+      'GET /ops/outlets/o-dago/orders/board': { ...EMPTY, awaiting_acceptance: [waiting, newBill] },
+      'POST /ops/orders/q1/accept': { ...waiting, status: 'confirmed', bill_id: 'b1', allowed_actions: ['preparing', 'cancel'] },
+      'POST /ops/orders/q2/reject': { ...newBill, status: 'cancelled', allowed_actions: [] },
+    })
+    render(<MemoryRouter><WithSession session={fakeSession('staff', { api })}><OrderBoardPage /></WithSession></MemoryRouter>)
+    const column = await screen.findByRole('region', { name: 'PERLU DITERIMA' })
+    expect(within(column).getByText('#A-1061 · QR · M05 · Rina · makan di sini')).toBeInTheDocument()
+    expect(within(column).getByText(/masuk bill M05 \(bill buka · Rp 66.000 · 2 order\)/)).toBeInTheDocument()
+    expect(within(column).getByText(/M08 belum punya bill → Terima membuka bill baru/)).toBeInTheDocument()
+    expect(within(column).getAllByText('Belum ke dapur · belum masuk bill')).toHaveLength(2)
+
+    await userEvent.click(within(column).getByRole('button', { name: 'Terima · masuk bill M05 →' }))
+    await waitFor(() => expect(api.calls).toContainEqual(['POST', '/ops/orders/q1/accept', undefined]))
+    expect(within(column).getByRole('button', { name: 'Terima · buka bill M08 →' })).toBeInTheDocument()
+
+    await userEvent.click(within(column).getAllByRole('button', { name: 'Tolak (alasan wajib)' })[1])
+    const dialog = screen.getByRole('dialog', { name: 'Tolak #A-1062' })
+    const confirm = within(dialog).getByRole('button', { name: 'Tolak pesanan' })
+    expect(confirm).toBeDisabled()
+    await userEvent.type(within(dialog).getByLabelText('Alasan tolak'), 'meja kosong')
+    await userEvent.click(confirm)
+    await waitFor(() => expect(api.calls).toContainEqual(['POST', '/ops/orders/q2/reject', { reason: 'meja kosong' }]))
+  })
+})

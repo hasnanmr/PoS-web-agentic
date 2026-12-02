@@ -9,8 +9,12 @@
 //   the cart stays.
 // - The server keeps the step and cart for this phone's chat session; a cart idle for 2 hours
 //   comes back empty (C13 card 4). Name, phone, and address stay on the phone only.
-// - Web chat orders are always paid first (C6); "Saya sudah bayar" stops the auto-cancel. The
+// - Web chat orders are paid first (C6); "Saya sudah bayar" stops the auto-cancel. The
 //   status refreshes by itself every 5 s (≤ 10 s); nothing is sent outside the chat.
+// - C8b / C7b / C7c (PRD v0.24, T-152): when the table page says `table_qr_flow: open_bill`, a dine-in
+//   order is sent with "Kirim pesanan" (no QRIS step), waits for staff ("Menunggu diterima",
+//   cancellable until then), then joins the table's bill, which this phone can read (BillCard).
+//   "Bawa pulang" stays paid first and is hidden when the outlet has no static QRIS.
 // - Create calls carry an Idempotency-Key and an access key made here; a retry after a lost
 //   connection reuses both, so a double tap or retry never creates a second order or booking.
 // - Customer-facing errors are everyday Bahasa, never codes, paths, or tokens (copy.ts).
@@ -28,7 +32,7 @@ import { cartTotal, describeLine, lineUnitPrice } from './cart'
 import {
   CartCard, DetailsForm, FulfillmentChoice, MenuCards, MenuSheet, RepeatSheet, SummaryCard, TableChoice, type Details,
 } from './OrderSteps'
-import { MyOrders, PayCard, StatusCard } from './PayStatus'
+import { BillCard, MyOrders, PayCard, StatusCard } from './PayStatus'
 import { isActive, useObjectUrl } from './status'
 import {
   bookingFragment, clearDetails, clearTranscript, forgetOrder, loadBookings, loadDetails, loadOrders, loadTranscript,
@@ -36,7 +40,7 @@ import {
   type SavedBooking, type SavedOrder,
 } from './storage'
 import type {
-  Booking, CartLine, ChatMenuItem, ChatPage, ChatQuote, OrderOverview, OrderStatus, RecommendationCard, Scope,
+  Booking, CartLine, ChatMenuItem, ChatPage, ChatQuote, OrderOverview, OrderStatus, RecommendationCard, Scope, TableBill,
 } from './types'
 import { ActionBar, Bubble, BottomBar, ChatHeader, Choice, Mine, TextLink } from './ui'
 import { useVisualViewport } from './viewport'
@@ -94,7 +98,7 @@ const POLL_MS = 5000
 const RESUME_STEPS = new Set(['menu', 'addons', 'note', 'cart', 'details', 'summary'])
 
 const SHORT_STATUS: Record<string, string> = {
-  pending_payment: 'menunggu bayar', confirmed: 'dikonfirmasi', preparing: 'disiapkan', ready: 'siap',
+  pending_payment: 'menunggu bayar', pending_acceptance: 'menunggu diterima', confirmed: 'dikonfirmasi', preparing: 'disiapkan', ready: 'siap',
   out_for_delivery: 'diantar', served: 'diantar',
 }
 
@@ -456,6 +460,7 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
   const bubble = (m: Msg) => (
     m.kind === 'ai' ? (
       <AgentReply key={m.id} turn={m.turn} active={m.id === lastAgentId} customer={details} byId={byId} webOrdering={page.web_ordering}
+        orderLabel={scope.kind === 't' && page.table_qr_flow === 'open_bill' ? 'Kirim pesanan' : 'Pesan & bayar'}
         canBook={scope.kind === 'o' && page.reservations_enabled}
         onAdd={startAdd} onQuick={(q) => void askAgent(q)} onOrder={applyOrderDraft} onBook={applyBookingDraft}
         onPick={(target) => go(target === 'menu' ? 'Pesan' : target === 'recs' ? 'Rekomendasi' : 'Reservasi meja', { name: target })} />
@@ -527,14 +532,14 @@ export function ChatScreens({ api, apiBaseUrl, scope, location = windowHash }: {
             setOrders(rememberOrder(key, s))
             setCart([])
             setMsgs([])
-            say('me', 'Pesan & bayar')
+            say('me', o.flow === 'open_bill' ? 'Kirim pesanan' : 'Pesan & bayar')
             location.write(orderFragment(s))
             setStep({ name: 'order', saved: s })
           }} />
       )}
       {step.name === 'order' && (
         <OrderView chat={chat} saved={step.saved} link={location.href(orderFragment(step.saved))}
-          others={myOrders} timezone={page.outlet.timezone}
+          others={myOrders} timezone={page.outlet.timezone} tableName={page.table ? tableLabel(page.table.name) : null}
           onGone={() => {
             setOrders(forgetOrder(key, step.saved.order_id))
             mainMenu()
@@ -660,7 +665,12 @@ function MainMenu({ page, scope, active, onPick }: {
   return (
     <div className="max-w-[92%] space-y-2">
       <Bubble>
-        {page.table ? (
+        {page.table && page.table_qr_flow === 'open_bill' ? (
+          <p>
+            Halo! 👋 Kamu di {tableLabel(page.table.name)} {page.outlet.name}. Pesan dari sini, staf cek dulu lalu pesanan masuk
+            bill meja. Bayar di kasir setelah selesai makan.
+          </p>
+        ) : page.table ? (
           <p>Halo! 👋 Kamu di {tableLabel(page.table.name)} {page.outlet.name}. Pesan dari sini, bayar dulu via QRIS, pesanan diantar ke meja.</p>
         ) : (
           <p>Halo! 👋 Selamat datang di {page.outlet.name}. Mau ngapain hari ini?</p>
@@ -740,9 +750,11 @@ function Checkout(props: {
   onFulfillment: (f: 'pickup' | 'delivery') => void; onTableType: (t: 'dine_in' | 'takeaway') => void
   onRemember: (on: boolean) => void; onClearSaved: () => void; onDetails: (d: Details) => void; onEditDetails: () => void
   onCart: (lines: CartLine[]) => void; onMenu: () => void
-  onPlaced: (o: { order_id: string; access_key: string; order_no: string }) => void
+  onPlaced: (o: { order_id: string; access_key: string; order_no: string; flow?: 'pay_first' | 'open_bill' }) => void
 }) {
   const { chat, page, step, mode, cart, byId, details } = props
+  // C8b: a dine-in order from the table QR that goes on the table's open bill (no QRIS step).
+  const openBill = mode === 'table' && page.table_qr_flow === 'open_bill' && props.tableType !== 'takeaway'
   const [quoted, setQuoted] = useState<{ key: string; quote: ChatQuote } | null>(null)
   const [error, setError] = useState<{ text: string; retry: boolean } | null>(null)
   const [soldOut, setSoldOut] = useState<{ productId: string | null; name: string } | null>(null)
@@ -809,7 +821,7 @@ function Checkout(props: {
         <>
           <CartCard cart={cart} byId={byId} onQuantity={props.onQuantity} onNote={props.onNote} onAddMore={props.onAddMore} onEmpty={props.onEmpty} />
           {cart.length > 0 && (mode === 'table' ? (
-            <TableChoice value={props.tableType} onPick={props.onTableType} />
+            <TableChoice value={props.tableType} takeaway={page.takeaway_available} onPick={props.onTableType} />
           ) : (
             <FulfillmentChoice value={props.fulfillment} deliveryFee={page.delivery_fee} onPick={props.onFulfillment} />
           ))}
@@ -823,7 +835,7 @@ function Checkout(props: {
       {step === 'summary' && cart.length > 0 && (
         <>
           <SummaryCard quote={quote} mode={mode} details={details} tableName={page.table ? tableLabel(page.table.name) : null}
-            tableType={props.tableType ?? 'dine_in'}
+            tableType={props.tableType ?? 'dine_in'} openBill={openBill}
             items={items} onEdit={props.onEditDetails} />
           {soldOut && (
             <Bubble tone="danger">
@@ -846,7 +858,11 @@ function Checkout(props: {
           )}
           {props.footerSlot && createPortal(
             <ActionBar onClick={() => void place()} disabled={busy || !quote || !page.web_ordering}>
-              <span className="w-full text-center">{busy ? 'Mengirim…' : `Pesan & bayar · ${quote ? formatRupiah(quote.total) : '…'}`}</span>
+              <span className="w-full text-center">
+                {busy ? 'Mengirim…' : openBill
+                  ? `Kirim pesanan · ${quote ? formatRupiah(quote.subtotal) : '…'}`
+                  : `Pesan & bayar · ${quote ? formatRupiah(quote.total) : '…'}`}
+              </span>
             </ActionBar>,
             props.footerSlot,
           )}
@@ -859,11 +875,13 @@ function Checkout(props: {
 
 // C6 / C7 -------------------------------------------------------------------------------------------------
 
-function OrderView({ chat, saved, link, others, timezone, onGone, onOpen }: {
+function OrderView({ chat, saved, link, others, timezone, tableName = null, onGone, onOpen }: {
   chat: ChatApi; saved: SavedOrder; link: string; others: OrderOverview[]; timezone: string
+  tableName?: string | null
   onGone: () => void; onOpen: (id: string) => void
 }) {
   const [order, setOrder] = useState<OrderStatus | null>(null)
+  const [bill, setBill] = useState<TableBill | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [claimed, setClaimed] = useState(false)
@@ -873,7 +891,12 @@ function OrderView({ chat, saved, link, others, timezone, onGone, onOpen }: {
     if (loading.current) return
     loading.current = true
     try {
-      setOrder(await chat.order(saved.order_id, saved.access_key))
+      const next = await chat.order(saved.order_id, saved.access_key)
+      setOrder(next)
+      // C7c: once staff accepted it onto the table's bill, this phone can read that bill.
+      if (next.flow === 'open_bill' && (next.on_bill || next.status === 'completed')) {
+        setBill(await chat.bill(saved.access_key).catch(() => null))
+      }
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) onGone()
     } finally {
@@ -914,7 +937,12 @@ function OrderView({ chat, saved, link, others, timezone, onGone, onOpen }: {
         <>
           {(claimed || order.claimed_at) && <Mine>Saya sudah bayar</Mine>}
           <div className="max-w-[92%] space-y-2">
-            <StatusCard order={order} link={link} />
+            <StatusCard order={order} link={link} tableName={tableName} busy={busy}
+              onCancel={order.status === 'pending_acceptance' ? () => void act('cancel') : undefined} />
+            {bill && (
+              <BillCard bill={bill} tableName={tableName}
+                waiting={others.filter((o) => o.status === 'pending_acceptance' && o.order_id !== saved.order_id)} />
+            )}
             {error && <Bubble tone="danger">{error}</Bubble>}
             {others.some((o) => o.order_id !== saved.order_id) && <MyOrders orders={others} timezone={timezone} onOpen={onOpen} />}
           </div>

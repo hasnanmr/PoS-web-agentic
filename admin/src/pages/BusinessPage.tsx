@@ -7,6 +7,8 @@
 // ("Lupakan perangkat"). One active tablet per outlet: pairing is offered only when none is left.
 // Umum → "Link pesan" (page 07 note "Bagikan link outlet"): the outlet link, Salin · Bagikan,
 // read-only (GET /owner/outlets/{id}/public-link; the slug is changed in O8).
+// "Order QR meja" (PRD v0.24, FR10.10, T-152): `table_qr_mode`, shown only while the dine-in mode
+// is Open bill — "Masuk open bill · staf terima dulu" or "Bayar dulu via QRIS" (default).
 import { useEffect, useState, type ReactNode } from 'react'
 import { useSession } from '../app/session'
 import { errorMessage } from '../lib/api'
@@ -28,6 +30,7 @@ function toDraft(o: OutletDetail): Draft {
     timezone: o.timezone,
     whatsapp_phone: o.whatsapp_phone,
     payment_mode: o.payment_mode,
+    table_qr_mode: o.table_qr_mode,
     pb1_enabled: o.pb1_enabled,
     pb1_rate_bps: o.pb1_rate_bps,
     delivery_fee: o.delivery_fee,
@@ -217,6 +220,23 @@ export default function BusinessPage() {
                     Open bill (bayar di akhir)
                   </label>
                 </div>
+                {draft.payment_mode === 'open_bill' && (
+                  <div className="mt-2">
+                    <p>Order QR meja</p>
+                    <div className="mt-1 flex flex-col gap-1 sm:flex-row sm:gap-6">
+                      <label className="flex items-center gap-2">
+                        <input type="radio" name="table-qr-mode" checked={draft.table_qr_mode === 'open_bill'}
+                          onChange={() => set('table_qr_mode', 'open_bill')} />
+                        Masuk open bill · staf terima dulu
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input type="radio" name="table-qr-mode" checked={draft.table_qr_mode === 'pay_first'}
+                          onChange={() => set('table_qr_mode', 'pay_first')} />
+                        Bayar dulu via QRIS
+                      </label>
+                    </div>
+                  </div>
+                )}
                 <Note>Perubahan berlaku untuk order baru; order lama tetap di flow asalnya.</Note>
               </Section>
               <div className="grid gap-2 sm:grid-cols-2">
@@ -228,7 +248,7 @@ export default function BusinessPage() {
                     onChange={(e) => set('delivery_fee', Number(e.target.value.replace(/\D/g, '')) || 0)} />
                 </label>
                 <label className="flex items-center gap-2">
-                  <span className="w-48 shrink-0">Batas waktu order belum bayar</span>
+                  <span className="w-48 shrink-0">Batas waktu order belum bayar / belum diterima</span>
                   <TextInput aria-label="Batas waktu order belum bayar (menit)" className="w-16" inputMode="numeric"
                     value={String(draft.unpaid_timeout_minutes)}
                     onChange={(e) => set('unpaid_timeout_minutes', Number(e.target.value.replace(/\D/g, '')) || 1)} />

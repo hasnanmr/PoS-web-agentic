@@ -2,6 +2,7 @@
 // Endpoints: GET/POST /ops/outlets/{id}/bills, GET /ops/bills/{id}, POST /ops/bills/{id}/close
 // (Idempotency-Key). One open bill per table or guest; one full payment; no split bill.
 // Tutup bill opens the payment step (PaymentDialog): cash received + change, or the QRIS.
+// Table QR orders accepted onto a bill (PRD v0.24) read "QR · <nama>" in the bill detail.
 import { useState } from 'react'
 import { useSession } from '../app/session'
 import { errorMessage } from '../lib/api'
@@ -186,7 +187,7 @@ function BillPanel({ billId, onClosed }: { billId: string; onClosed: (text: stri
       <ul className="space-y-2 text-[12px]">
         {b.orders.map((o) => (
           <li key={o.id}>
-            <div className="text-text-muted">{o.order_no} · {o.channel} · {formatTime(o.created_at, outlet.timezone)}</div>
+            <div className="text-text-muted">{o.order_no} · {o.channel === 'web_table' ? `QR${o.customer_name ? ` · ${o.customer_name}` : ''}` : o.channel} · {formatTime(o.created_at, outlet.timezone)}</div>
             <div className="flex justify-between gap-2 pl-3">
               <span>{o.items.map((i) => `${i.quantity}× ${i.name}${i.addons ? ` + ${i.addons}` : ''}`).join(', ')}</span>
               <span>{formatRupiah(o.line_total)}</span>

@@ -24,7 +24,8 @@ from app.core import crypto, order_flow, payments, stock
 from app.core.actor import ActorContext
 from app.core.errors import ConflictError, DomainError, NotFoundError, ValidationFailedError
 from app.core.localtime import local_date, local_day_bounds
-from app.core.pricing import LineInput, PricedLine, PricedOrder, quote
+from app.core.pricing import LineInput, PricedLine, PricedOrder, outlet_pb1, quote
+from app.core.tax import quote_totals
 from app.core.units import NegativeQuantityError, recipe_with_addons, scale_recipe
 
 OrderType = Literal["dine_in", "takeaway", "delivery", "pickup"]
@@ -224,8 +225,8 @@ class CounterOrder:
 async def _outlet(conn: AsyncConnection, outlet_id: UUID) -> dict[str, Any]:
     cur = conn.cursor(row_factory=dict_row)
     await cur.execute(
-        "select id, order_prefix, payment_mode::text as payment_mode, timezone, delivery_fee"
-        " from app.outlets where id = %s and is_active",
+        "select id, order_prefix, payment_mode::text as payment_mode, timezone, delivery_fee,"
+        " table_qr_mode::text as table_qr_mode from app.outlets where id = %s and is_active",
         (outlet_id,),
     )
     row = await cur.fetchone()
@@ -345,12 +346,28 @@ class WebOrder:
     table_type: Literal["dine_in", "takeaway"] = "dine_in"
 
 
+def table_qr_flow(outlet: dict[str, Any]) -> Literal["pay_first", "open_bill"]:
+    """How a dine-in table QR order is handled (FR10.8, FR10.10): `open_bill` only when the
+    outlet is open bill AND its "Order QR meja" setting is open bill."""
+    if outlet["payment_mode"] == "open_bill" and outlet["table_qr_mode"] == "open_bill":
+        return "open_bill"
+    return "pay_first"
+
+
+async def outlet_table_qr_flow(
+    conn: AsyncConnection, outlet_id: UUID
+) -> Literal["pay_first", "open_bill"]:
+    return table_qr_flow(await _outlet(conn, outlet_id))
+
+
 async def create_web_order(
     conn: AsyncConnection, ctx: ActorContext, outlet_id: UUID, draft: WebOrder
 ) -> dict[str, Any]:
-    """Always paid first with the outlet's static QRIS and never on an open bill, whatever the
-    outlet's dine-in mode (FR2.3, FR10.6). Prices, PB1, and the delivery fee come from the
-    server; `expected_total` (what the page showed) must still match."""
+    """Paid first with the outlet's static QRIS and not on an open bill (FR2.3, FR10.6) —
+    except a dine-in table order when `table_qr_flow` is `open_bill` (FR10.10): it starts as
+    `pending_acceptance`, off any bill, until staff accept it (`accept_into_bill`). Prices,
+    PB1, and the delivery fee come from the server; `expected_total` (what the page showed)
+    must still match."""
     outlet = await _outlet(conn, outlet_id)
     if draft.table_id is not None:
         await _check_table(conn, outlet_id, draft.table_id)
@@ -379,6 +396,9 @@ async def create_web_order(
                 }
             },
         )
+    flow: Literal["pay_first", "open_bill"] = (
+        table_qr_flow(outlet) if channel == "web_table" and order_type == "dine_in" else "pay_first"
+    )
     order = await _insert_order(
         conn,
         ctx,
@@ -388,8 +408,8 @@ async def create_web_order(
         type=order_type,
         table_id=draft.table_id,
         bill_id=None,
-        payment_mode="pay_first",
-        status="pending_payment",
+        payment_mode=flow,
+        status="pending_acceptance" if flow == "open_bill" else "pending_payment",
         extra={
             "access_key_hash": draft.access_key_hash,
             "note": draft.note,
@@ -411,6 +431,7 @@ async def create_web_order(
         "pb1_amount": priced.quote.pb1_amount,
         "delivery_fee": priced.quote.delivery_fee,
         "total": priced.quote.total,
+        "flow": flow,
     }
 
 
@@ -628,11 +649,19 @@ async def transition(
 
 
 async def cancel(
-    conn: AsyncConnection, ctx: ActorContext, order_id: UUID, reason: str | None
+    conn: AsyncConnection,
+    ctx: ActorContext,
+    order_id: UUID,
+    reason: str | None,
+    *,
+    allow_pending_acceptance: bool = False,
 ) -> dict[str, Any]:
-    """Cancel an unpaid order: stock returns (S3 "Batalkan")."""
+    """Cancel an unpaid order: stock returns (S3 "Batalkan"). With `allow_pending_acceptance`
+    (the customer in the web chat, or the timeout) a table QR order waiting for staff (FR10.10)
+    is cancelled too; staff use `reject`, which needs a reason."""
     order = await _load(conn, order_id, lock=True)
-    if "cancel" not in order_flow.allowed_actions(order):
+    waiting = allow_pending_acceptance and order["status"] == "pending_acceptance"
+    if not waiting and "cancel" not in order_flow.allowed_actions(order):
         raise ConflictError(
             "invalid_transition",
             "only unpaid open orders can be cancelled; use reversal",
@@ -652,6 +681,67 @@ async def cancel(
     )
     if order["bill_id"]:
         await bills_core.void_if_empty(conn, order["bill_id"])
+    return await detail(conn, order_id)
+
+
+async def _pending_acceptance(conn: AsyncConnection, order_id: UUID) -> dict[str, Any]:
+    order = await _load(conn, order_id, lock=True)
+    if order["status"] != "pending_acceptance":
+        raise ConflictError(
+            "invalid_transition",
+            f"only an order waiting for acceptance can be accepted or rejected ({order['status']})",
+            {"from": order["status"], "allowed_actions": order_flow.allowed_actions(order)},
+        )
+    return order
+
+
+async def accept_into_bill(
+    conn: AsyncConnection, ctx: ActorContext, order_id: UUID
+) -> dict[str, Any]:
+    """S2b "Terima · masuk bill" (FR10.10): the table QR order joins the table's open bill,
+    which is opened if the table has none (one open bill per table, row-locked), and becomes
+    `confirmed`, then follows the open-bill flow."""
+    order = await _pending_acceptance(conn, order_id)
+    if order["table_id"] is None:  # the channel check guarantees a table; defensive
+        raise ConflictError("invalid_transition", "this order has no table")
+    bill_id = await bills_core.open_bill_for_table(conn, ctx, order["outlet_id"], order["table_id"])
+    await conn.execute(
+        "update app.orders set bill_id = %s, status = 'confirmed' where id = %s",
+        (bill_id, order_id),
+    )
+    await _event(
+        conn,
+        ctx,
+        order,
+        "accepted_into_bill",
+        from_status="pending_acceptance",
+        to_status="confirmed",
+        data={"bill_id": str(bill_id)},
+    )
+    return await detail(conn, order_id)
+
+
+async def reject(
+    conn: AsyncConnection, ctx: ActorContext, order_id: UUID, reason: str
+) -> dict[str, Any]:
+    """S2b "Tolak" (FR10.10): reason required; cancelled, stock returned, no bill touched.
+    The chat shows the reason (C7b)."""
+    reason = (reason or "").strip()
+    if not reason:
+        raise ValidationFailedError("a reason is required", {"field": "reason"})
+    ctx = ctx.with_reason(reason)
+    order = await _pending_acceptance(conn, order_id)
+    await _return_stock(conn, ctx, order, as_waste=False)
+    await conn.execute("update app.orders set status = 'cancelled' where id = %s", (order_id,))
+    await _event(
+        conn,
+        ctx,
+        order,
+        "rejected",
+        from_status="pending_acceptance",
+        to_status="cancelled",
+        data={"stock": "returned"},
+    )
     return await detail(conn, order_id)
 
 
@@ -853,22 +943,31 @@ def _card(
 
 
 def auto_cancel_at(order: dict[str, Any]) -> datetime | None:
-    """When an unpaid web chat order is cancelled (FR10.4): created + the outlet's limit.
-    Other channels are paid at the counter and have none."""
+    """When an unpaid web chat order (or a table QR order not yet accepted, FR10.10) is
+    cancelled (FR10.4): created + the outlet's limit. Other channels have none."""
     if (
         order["channel"] not in WEB_CHANNELS
-        or order["status"] != "pending_payment"
+        or order["status"] not in ("pending_payment", "pending_acceptance")
         or order["payment_status"] != "unpaid"
     ):
         return None
     return order["created_at"] + timedelta(minutes=order["unpaid_timeout_minutes"])
 
 
-BOARD_COLUMNS = ("awaiting_payment", "confirmed", "preparing", "ready", "done_today")
+BOARD_COLUMNS = (
+    "awaiting_acceptance",
+    "awaiting_payment",
+    "confirmed",
+    "preparing",
+    "ready",
+    "done_today",
+)
 
 
 def _column(order: dict[str, Any]) -> str:
     status = order["status"]
+    if status == "pending_acceptance":
+        return "awaiting_acceptance"  # S2b "Perlu diterima" (FR10.10)
     if status == "pending_payment":
         return "awaiting_payment"
     if status in ("ready", "out_for_delivery", "served"):
@@ -906,12 +1005,49 @@ async def board(
     items = await _items(conn, [o["id"] for o in orders])
     methods = await _payment_methods(conn, orders) if orders else {}
     needle = (q or "").strip().lower().lstrip("#")
+    previews = await _bill_previews(
+        conn, outlet_id, [o for o in orders if o["status"] == "pending_acceptance"]
+    )
     columns: dict[str, list[dict[str, Any]]] = {c: [] for c in BOARD_COLUMNS}
     for o in orders:
         card = _card(o, items.get(o["id"], []), methods.get(o["id"]))
+        if o["status"] == "pending_acceptance":
+            card["bill_preview"] = previews.get(o["table_id"])
         haystack = f"{card['order_no']} {card['table'] or ''} {card['customer_name'] or ''}".lower()
         if needle and needle not in haystack:
             continue
         columns[_column(o)].append(card)
     columns["done_today"].reverse()
     return columns
+
+
+async def _bill_previews(
+    conn: AsyncConnection, outlet_id: UUID, pending: list[dict[str, Any]]
+) -> dict[UUID, dict[str, Any] | None]:
+    """S2b: per table of a waiting QR order, the table's open bill (running total with PB1 once
+    on the bill, live order count), or None → "Terima membuka bill baru"."""
+    table_ids = list({o["table_id"] for o in pending if o["table_id"]})
+    if not table_ids:
+        return {}
+    cur = conn.cursor(row_factory=dict_row)
+    await cur.execute(
+        """
+        select b.table_id, b.id as bill_id,
+               coalesce(sum(o.subtotal) filter (where o.status <> 'cancelled'), 0) as subtotal,
+               count(o.id) filter (where o.status <> 'cancelled') as order_count
+        from app.bills b left join app.orders o on o.bill_id = b.id
+        where b.outlet_id = %s and b.status = 'open' and b.table_id = any(%s)
+        group by b.id
+        """,
+        (outlet_id, table_ids),
+    )
+    rows = await cur.fetchall()
+    pb1 = await outlet_pb1(conn, outlet_id) if rows else None
+    out: dict[UUID, dict[str, Any] | None] = dict.fromkeys(table_ids)
+    for r in rows:
+        out[r["table_id"]] = {
+            "bill_id": r["bill_id"],
+            "running_total": quote_totals(int(r["subtotal"]), pb1).total,  # type: ignore[arg-type]
+            "order_count": r["order_count"],
+        }
+    return out
