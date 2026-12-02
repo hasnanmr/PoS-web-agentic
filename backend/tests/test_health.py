@@ -71,3 +71,21 @@ def test_build_sha_comes_from_the_ci_stamp(tmp_path, monkeypatch: pytest.MonkeyP
     assert version.build_sha() == "unknown"
     stamp.write_text("d50e05d6c594b3ae33b745acd0a920ad1b874aee\n")
     assert version.build_sha() == "d50e05d6c594b3ae33b745acd0a920ad1b874aee"
+
+
+def test_readyz_reports_exhausted_pool_as_503(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A fresh connection works but the request pool has no free connection: requests would
+    # time out, so readiness must fail too (2026-12-02 outage: /readyz green, login 500).
+    async def fake_ping(url: str) -> None:
+        return None
+
+    async def stuck_pool(pool: object, *, wait_seconds: float = 3.0) -> None:
+        raise TimeoutError("couldn't get a connection")
+
+    monkeypatch.setattr(db, "ping", fake_ping)
+    monkeypatch.setattr(db, "ping_pool", stuck_pool)
+    client = make_client(database_url="postgresql://pos@localhost:5432/pos")
+    client.app.state.db_pool = object()  # type: ignore[attr-defined]
+    response = client.get("/readyz")
+    assert response.status_code == 503
+    assert response.json()["checks"] == {"database": "ok", "database_pool": "error"}

@@ -37,6 +37,18 @@ async def readyz(request: Request, response: Response) -> dict[str, Any]:
         except Exception as exc:  # any driver/network error means "not ready"
             logger.warning("readiness check failed", extra={"check": "database", "error": str(exc)})
             checks["database"] = "error"
+        # The request pool, not just a fresh connection: stuck pooled connections break
+        # every request while a new connection still works.
+        pool = getattr(request.app.state, "db_pool", None)
+        if pool is not None:
+            try:
+                await db.ping_pool(pool)
+                checks["database_pool"] = "ok"
+            except Exception as exc:
+                logger.warning(
+                    "readiness check failed", extra={"check": "database_pool", "error": str(exc)}
+                )
+                checks["database_pool"] = "error"
 
     ready = all(value in {"ok", "not_configured"} for value in checks.values())
     if not ready:
