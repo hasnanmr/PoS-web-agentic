@@ -141,8 +141,9 @@ async def _addon_groups(conn: AsyncConnection, product_id: UUID) -> list[dict[st
         o["recipe"] = [
             {
                 "stock_item_id": sid,
-                "stock_item": names.get(sid, ("?", "pcs"))[0],
-                "unit": names.get(sid, ("?", "pcs"))[1],
+                "stock_item": names.get(sid, ("?", "pcs", "raw"))[0],
+                "unit": names.get(sid, ("?", "pcs", "raw"))[1],
+                "kind": names.get(sid, ("?", "pcs", "raw"))[2],
                 "quantity": qty,
             }
             for sid, qty in recipes.options.get(o["id"], {}).items()
@@ -153,9 +154,9 @@ async def _addon_groups(conn: AsyncConnection, product_id: UUID) -> list[dict[st
     return groups
 
 
-async def _stock_item_names(conn: AsyncConnection) -> dict[UUID, tuple[str, str]]:
-    cur = await conn.execute("select id, name, unit::text from app.stock_items")
-    return {r[0]: (r[1], r[2]) for r in await cur.fetchall()}
+async def _stock_item_names(conn: AsyncConnection) -> dict[UUID, tuple[str, str, str]]:
+    cur = await conn.execute("select id, name, unit::text, kind::text from app.stock_items")
+    return {r[0]: (r[1], r[2], r[3]) for r in await cur.fetchall()}
 
 
 def _clean_tags(tags: list[str]) -> list[str]:
@@ -536,7 +537,8 @@ async def list_stock_items(conn: AsyncConnection) -> list[dict[str, Any]]:
     cur = conn.cursor(row_factory=dict_row)
     await cur.execute(
         """
-        select si.id, si.name, si.unit::text as unit, si.display_unit,
+        select si.id, si.name, si.unit::text as unit, si.display_unit, si.kind::text as kind,
+               si.batch_yield,
                coalesce(json_agg(json_build_object('outlet_id', os.outlet_id,
                                                    'low_threshold', os.low_threshold))
                         filter (where os.outlet_id is not null), '[]') as thresholds
@@ -557,15 +559,21 @@ def _stock_item_check_error(exc: errors.CheckViolation) -> ValidationFailedError
 
 
 async def create_stock_item(
-    conn: AsyncConnection, ctx: ActorContext, *, name: str, unit: str, display_unit: str | None
+    conn: AsyncConnection,
+    ctx: ActorContext,
+    *,
+    name: str,
+    unit: str,
+    display_unit: str | None,
+    kind: str = "raw",
 ) -> UUID:
     item_id = uuid4()
     try:
         async with conn.transaction():
             await conn.execute(
-                "insert into app.stock_items (id, tenant_id, name, unit, display_unit)"
-                " values (%s, %s, %s, %s, %s)",
-                (item_id, ctx.tenant_id, name.strip(), unit, display_unit),
+                "insert into app.stock_items (id, tenant_id, name, unit, display_unit, kind)"
+                " values (%s, %s, %s, %s, %s, %s)",
+                (item_id, ctx.tenant_id, name.strip(), unit, display_unit, kind),
             )
     except errors.UniqueViolation:
         raise ConflictError(
@@ -579,7 +587,7 @@ async def create_stock_item(
         action="stock_item.created",
         entity_type="stock_item",
         entity_id=item_id,
-        data={"name": name.strip(), "unit": unit},
+        data={"name": name.strip(), "unit": unit, "kind": kind},
     )
     return item_id
 
@@ -589,12 +597,20 @@ async def _stock_item_usage(conn: AsyncConnection, item_id: UUID) -> dict[str, b
         """
         select exists (select 1 from app.recipe_items where stock_item_id = %(i)s),
                exists (select 1 from app.stock_movements where stock_item_id = %(i)s),
-               exists (select 1 from app.purchase_order_lines where stock_item_id = %(i)s)
+               exists (select 1 from app.purchase_order_lines where stock_item_id = %(i)s),
+               exists (select 1 from app.prep_recipe_items where stock_item_id = %(i)s),
+               exists (select 1 from app.prep_recipe_items where prep_item_id = %(i)s)
         """,
         {"i": item_id},
     )
-    row = await cur.fetchone() or (False, False, False)
-    return {"recipe": row[0], "movements": row[1], "purchase_orders": row[2]}
+    row = await cur.fetchone() or (False, False, False, False, False)
+    return {
+        "recipe": row[0],
+        "movements": row[1],
+        "purchase_orders": row[2],
+        "in_prep_recipe": row[3],  # a raw item used in a batch recipe (T-150)
+        "batch_recipe": row[4],  # a prep item with its own batch recipe (T-150)
+    }
 
 
 async def update_stock_item(
@@ -604,7 +620,8 @@ async def update_stock_item(
         return
     async with conn.transaction():
         cur = await conn.execute(
-            "select unit::text from app.stock_items where id = %s and is_active for update",
+            "select unit::text, kind::text from app.stock_items"
+            " where id = %s and is_active for update",
             (item_id,),
         )
         row = await cur.fetchone()
@@ -618,6 +635,19 @@ async def update_stock_item(
                     "the base unit cannot change once the ingredient has stock, recipes or POs",
                 )
             fields.setdefault("display_unit", None)
+        if "kind" in fields and fields["kind"] == row[1]:
+            fields.pop("kind")
+        if "kind" in fields:
+            # T-150: a raw item's history or a recipe line would change meaning (FR4.12).
+            if any((await _stock_item_usage(conn, item_id)).values()):
+                raise ConflictError(
+                    "stock_item_kind_locked",
+                    "the kind cannot change once the ingredient has stock, recipes or POs",
+                )
+            if fields["kind"] == "raw":
+                fields["batch_yield"] = None
+        if not fields:
+            return
         assignments = ", ".join(f"{f} = %s" for f in fields)
         try:
             async with conn.transaction():
@@ -650,10 +680,16 @@ async def archive_stock_item(conn: AsyncConnection, ctx: ActorContext, item_id: 
         row = await cur.fetchone()
         if row is None:
             raise NotFoundError("stock item")
-        if (await _stock_item_usage(conn, item_id))["recipe"]:
+        usage = await _stock_item_usage(conn, item_id)
+        if usage["recipe"]:
             raise ConflictError(
                 "stock_item_in_recipe",
                 "this ingredient is still used in a recipe; remove it from the recipe first",
+            )
+        if usage["in_prep_recipe"]:
+            raise ConflictError(
+                "stock_item_in_prep_recipe",
+                "this ingredient is still used in a prep item's batch recipe; remove it first",
             )
         await conn.execute("update app.stock_items set is_active = false where id = %s", (item_id,))
     await record_audit(
@@ -698,7 +734,8 @@ async def get_recipe(
     cur = conn.cursor(row_factory=dict_row)
     await cur.execute(
         f"""
-        select r.stock_item_id, si.name as stock_item, si.unit::text as unit, r.quantity
+        select r.stock_item_id, si.name as stock_item, si.unit::text as unit,
+               si.kind::text as kind, r.quantity
         from app.recipe_items r join app.stock_items si on si.id = r.stock_item_id
         where r.{column} = %s order by si.name
         """,  # noqa: S608 - column is one of two constants

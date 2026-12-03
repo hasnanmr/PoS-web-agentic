@@ -1,13 +1,16 @@
 // Wireframe S7 / M5 — Stok & Pergerakan (T-020, T-022, T-069). Owner and staff.
+// S7b / M5b — Catat produksi bahan setengah jadi (T-150): "+ Catat produksi" (S7 header, M5 bar) or
+// chip Produksi; GET /ops/outlets/{id}/prep-items, POST /ops/outlets/{id}/production-batches.
 // Endpoints: GET /ops/outlets/{id}/stock, POST/GET /ops/outlets/{id}/stock-movements
 // (?stock_item_id=&type=&from=&to=), GET /owner/outlets/{id}/stock-movements/export (owner only).
 // The riwayat filters and "⭳ Unduh CSV" are not drawn on S7; added on request (issue #37).
 // Stock is never edited directly: only through append-only movements.
-import { useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useSession } from '../app/session'
 import { errorMessage } from '../lib/api'
-import { displayFactor, formatDelta, formatQty, formatTime } from '../lib/format'
-import type { Movement, StockResponse, StockRow } from '../lib/types'
+import { displayFactor, formatDelta, formatQty, formatTime, itemLabel } from '../lib/format'
+import type { Movement, OutletPrepItem, StockResponse, StockRow } from '../lib/types'
+import { newKey } from '../lib/newKey'
 import { useLoad } from '../lib/useLoad'
 import { PageHeader } from '../layout/PageHeader'
 import { Alert, Button, Card, Field, LinkButton, Loading, Select, TextInput } from '../ui/kit'
@@ -15,11 +18,12 @@ import { RangePicker } from '../ui/RangePicker'
 
 type Filter = 'all' | 'low' | 'out'
 type MoveType = 'restock' | 'waste' | 'adjustment'
-// "Penjualan" (sale) also covers sale reversals on the server.
-type HistoryType = MoveType | 'sale'
+type PanelType = MoveType | 'production'
+// "Penjualan" (sale) also covers sale reversals on the server; "Produksi" covers production + pakai.
+type HistoryType = MoveType | 'sale' | 'production'
 
 const HISTORY_TYPES: [HistoryType, string][] = [
-  ['restock', 'Restock'], ['waste', 'Waste'], ['adjustment', 'Adjustment'], ['sale', 'Penjualan'],
+  ['restock', 'Restock'], ['waste', 'Waste'], ['adjustment', 'Adjustment'], ['sale', 'Penjualan'], ['production', 'Produksi'],
 ]
 
 const STATUS = {
@@ -34,10 +38,16 @@ const MOVE_LABEL: Record<Movement['type'], string> = {
   restock: 'restock',
   waste: 'waste',
   adjustment: 'adjust',
+  production: 'produksi',
+  production_use: 'pakai',
 }
 
 function affectedText(row: StockRow): string {
-  if (row.affected_products.length === 0) return '—'
+  if (row.affected_products.length === 0) {
+    // A raw item used only through prep items: "lewat Whipped cream" when it runs low (S7b note).
+    if (row.status !== 'ok' && row.used_in_prep.length > 0) return `lewat ${row.used_in_prep.join(', ')}`
+    return '—'
+  }
   return row.affected_products
     .map((a) => `${a.name}${a.kind === 'addon' ? ' add-on' : ''}${a.sold_out && a.kind === 'product' ? ' SOLD OUT' : ''}`)
     .join(', ')
@@ -71,6 +81,14 @@ export default function StockPage() {
   const [exportError, setExportError] = useState<string>()
   const formRef = useRef<HTMLDivElement>(null)
   const [preselect, setPreselect] = useState<string>()
+  const [panel, setPanel] = useState<PanelType>('restock')
+  // M5 / M5b: on a phone the form opens as its own screen from the bottom bars.
+  const [mobileForm, setMobileForm] = useState(false)
+  function openPanel(type: PanelType) {
+    setPanel(type)
+    setMobileForm(true)
+    formRef.current?.scrollIntoView?.({ behavior: 'smooth' })
+  }
 
   if (!outlet) return <PageHeader title="Stok Bahan" />
   const items = (stock.data?.items ?? []).filter(
@@ -121,14 +139,20 @@ export default function StockPage() {
   return (
     <>
       <PageHeader
-        title="Stok Bahan"
+        title={mobileForm && panel === 'production' ? 'Catat produksi' : 'Stok Bahan'}
         actions={
-          <Button className="hidden md:inline-flex" onClick={() => formRef.current?.scrollIntoView({ behavior: 'smooth' })}>
-            + Catat pergerakan
-          </Button>
+          <span className="hidden gap-2 md:flex">
+            <Button variant="ghost" onClick={() => openPanel('production')}>+ Catat produksi</Button>
+            <Button onClick={() => openPanel(panel === 'production' ? 'restock' : panel)}>+ Catat pergerakan</Button>
+          </span>
         }
       />
-      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface px-4 py-2 md:px-6">
+      {mobileForm && (
+        <div className="border-b border-border bg-surface px-4 py-2 md:hidden">
+          <LinkButton className="text-[12px]" onClick={() => setMobileForm(false)}>← Kembali ke stok</LinkButton>
+        </div>
+      )}
+      <div className={`flex-wrap items-center gap-2 border-b border-border bg-surface px-4 py-2 md:flex md:px-6 ${mobileForm ? 'hidden' : 'flex'}`}>
         {chip('all', 'Semua')}
         {chip('low', `Stok rendah (${counts.low})`)}
         {chip('out', `Habis (${counts.out})`)}
@@ -136,7 +160,7 @@ export default function StockPage() {
           value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       <div className="grid gap-4 p-4 md:p-6 lg:grid-cols-[1fr_340px]">
-        <Card className="min-w-0">
+        <Card className={`min-w-0 ${mobileForm ? 'hidden md:block' : ''}`}>
           {stock.error ? <Alert>{errorMessage(stock.error)}</Alert> : null}
           {stock.loading && !stock.data ? <Loading /> : (
             <div className="overflow-x-auto">
@@ -154,7 +178,7 @@ export default function StockPage() {
                   {items.map((i) => (
                     <tr key={i.stock_item_id} className="cursor-pointer border-t border-border hover:bg-page"
                       onClick={() => setPreselect(i.stock_item_id)}>
-                      <td className="py-2.5">{i.name}</td>
+                      <td className="py-2.5">{itemLabel(i)}</td>
                       <td className="py-2.5">{formatQty(i.on_hand, i.unit, i.display_unit)}</td>
                       <td className="py-2.5 text-text-muted">{formatQty(i.low_threshold, i.unit, i.display_unit)}</td>
                       <td className={`py-2.5 ${STATUS[i.status].className}`}>{STATUS[i.status].label}</td>
@@ -171,15 +195,18 @@ export default function StockPage() {
         </Card>
 
         <div className="space-y-4" ref={formRef}>
-          <MovementForm key={preselect ?? 'none'} items={stock.data?.items ?? []} preselect={preselect}
-            onSaved={async () => { setOlder(undefined); await Promise.all([stock.reload(), history.reload()]) }} />
-          <Card title="Riwayat movement (append-only)">
+          <div className={mobileForm ? '' : 'hidden md:block'}>
+            <StockForm key={preselect ?? 'none'} items={stock.data?.items ?? []} preselect={preselect}
+              type={panel} onType={setPanel}
+              onSaved={async () => { setOlder(undefined); await Promise.all([stock.reload(), history.reload()]) }} />
+          </div>
+          <Card title="Riwayat movement (append-only)" className={mobileForm ? 'hidden md:block' : ''}>
             <div className="mb-3 space-y-2 text-[12px]">
               <div className="flex gap-2">
                 <Select aria-label="Filter bahan" className="h-8 min-w-0 flex-1" value={histItem}
                   onChange={(e) => setHistItem(e.target.value)}>
                   <option value="">Bahan: Semua</option>
-                  {(stock.data?.items ?? []).map((i) => <option key={i.stock_item_id} value={i.stock_item_id}>{i.name}</option>)}
+                  {(stock.data?.items ?? []).map((i) => <option key={i.stock_item_id} value={i.stock_item_id}>{itemLabel(i)}</option>)}
                 </Select>
                 <Select aria-label="Filter tipe" className="h-8 w-auto" value={histType}
                   onChange={(e) => setHistType(e.target.value as HistoryType | '')}>
@@ -225,24 +252,167 @@ export default function StockPage() {
           </Card>
         </div>
       </div>
+      {!mobileForm && (
+        // M5: "+ Catat produksi" above the "+ Catat pergerakan" bar, both over the bottom nav.
+        <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 md:hidden">
+          <button type="button" onClick={() => openPanel('production')}
+            className="h-12 w-full border-t border-border bg-surface text-[13px] font-semibold text-primary">
+            + Catat produksi
+          </button>
+          <button type="button" onClick={() => openPanel(panel === 'production' ? 'restock' : panel)}
+            className="h-12 w-full bg-action text-[13px] font-semibold text-white">
+            + Catat pergerakan
+          </button>
+        </div>
+      )}
     </>
   )
 }
 
-function MovementForm({ items, preselect, onSaved }: {
+/** S7 "Catat pergerakan" and S7b "Catat produksi" share the Tipe chips; Produksi swaps the form. */
+function StockForm({ items, preselect, type, onType, onSaved }: {
+  items: StockRow[]
+  preselect?: string
+  type: PanelType
+  onType: (type: PanelType) => void
+  onSaved: () => Promise<void>
+}) {
+  const typeButton = (value: PanelType, label: string) => (
+    <button type="button" aria-pressed={type === value} onClick={() => onType(value)}
+      className={`h-8 flex-1 rounded-md border text-[12px] ${type === value ? 'border-primary bg-primary-soft font-semibold text-primary' : 'border-border'}`}>
+      {label}
+    </button>
+  )
+  const chips = (
+    <div className="mb-3">
+      <div className="mb-1 text-[13px] font-semibold">Tipe</div>
+      <div className="flex gap-2">
+        {typeButton('restock', 'Restock')}
+        {typeButton('waste', 'Waste')}
+        {typeButton('adjustment', 'Adjustment')}
+        {typeButton('production', 'Produksi')}
+      </div>
+    </div>
+  )
+  if (type === 'production') return <ProductionForm chips={chips} onSaved={onSaved} />
+  return <MovementForm chips={chips} type={type} items={items} preselect={preselect} onSaved={onSaved} />
+}
+
+/** S7b / M5b: batches of a prep item; raw items used are recomputed as the number changes. */
+function ProductionForm({ chips, onSaved }: { chips: ReactNode; onSaved: () => Promise<void> }) {
+  const { api, outlet } = useSession()
+  const outletId = outlet?.id ?? ''
+  const prepItems = useLoad(() => api.get<OutletPrepItem[]>(`/ops/outlets/${outletId}/prep-items`), `prep-${outletId}`)
+  const [itemId, setItemId] = useState('')
+  const [batches, setBatches] = useState('1')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string }>()
+  const [key, setKey] = useState(newKey)
+  const list = prepItems.data ?? []
+  const item = list.find((p) => p.stock_item_id === itemId) ?? list[0]
+  const count = Number(batches.replace(',', '.'))
+  const valid = Number.isFinite(count) && count > 0 && /^\d+([.,]\d{1,3})?$/.test(batches.trim())
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!item || !outlet) return
+    if (!valid) return setMessage({ tone: 'danger', text: 'Isi jumlah batch lebih dari 0 (maks. 3 desimal).' })
+    setBusy(true)
+    setMessage(undefined)
+    try {
+      await api.post(`/ops/outlets/${outlet.id}/production-batches`, {
+        prep_item_id: item.stock_item_id,
+        batches: batches.trim().replace(',', '.'),
+        note: note.trim() || null,
+      }, { 'Idempotency-Key': key })
+      setKey(newKey())
+      setNote('')
+      setMessage({ tone: 'success', text: `Produksi disimpan: + ${formatQty(Number(item.batch_yield) * count, item.unit, item.display_unit)} ${item.name.toLowerCase()}.` })
+      await Promise.all([onSaved(), prepItems.reload()])
+    } catch (e) {
+      setMessage({ tone: 'danger', text: errorMessage(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card title="Catat produksi bahan setengah jadi">
+      <form onSubmit={submit} noValidate>
+        {chips}
+        {prepItems.error ? <Alert>{errorMessage(prepItems.error)}</Alert> : null}
+        {prepItems.loading && !prepItems.data ? <Loading /> : list.length === 0 ? (
+          <p className="mb-3 text-[12px] text-text-muted">
+            Belum ada bahan setengah jadi yang punya resep. Owner mengisi resep 1 batch di Resep &amp; Bahan → Bahan setengah jadi.
+          </p>
+        ) : item && (
+          <>
+            <Field label="Bahan setengah jadi" htmlFor="prod-item">
+              <div className="flex items-center gap-2">
+                <Select id="prod-item" className="min-w-0 flex-1" value={item.stock_item_id}
+                  onChange={(e) => { setItemId(e.target.value); setMessage(undefined) }}>
+                  {list.map((p) => <option key={p.stock_item_id} value={p.stock_item_id}>{p.name}</option>)}
+                </Select>
+                <span className="shrink-0 text-[12px] text-text-muted">(1 batch = {formatQty(item.batch_yield, item.unit, item.display_unit)})</span>
+              </div>
+            </Field>
+            <Field label="Jumlah batch" htmlFor="prod-batches">
+              <div className="flex items-center gap-2">
+                <TextInput id="prod-batches" inputMode="decimal" className="w-20" value={batches}
+                  onChange={(e) => setBatches(e.target.value.replace(/[^\d.,]/g, ''))} />
+                <span>batch</span>
+                {valid && (
+                  <span className="text-[12px]">→ + {formatQty(Number(item.batch_yield) * count, item.unit, item.display_unit)} {item.name.toLowerCase()}</span>
+                )}
+              </div>
+            </Field>
+            <div className="mb-3">
+              <div className="mb-1 text-[13px] font-semibold">Bahan baku terpakai (dari resep)</div>
+              <ul className="text-[12px]">
+                {item.lines.map((l) => {
+                  const need = Number(l.quantity) * (valid ? count : 0)
+                  const short = need > Number(l.on_hand)
+                  return (
+                    <li key={l.stock_item_id} className={short ? 'text-danger' : ''}>
+                      − {formatQty(need, l.unit, l.display_unit)} {l.name.toLowerCase()}
+                      {short && ` · stok ${formatQty(l.on_hand, l.unit, l.display_unit)}`}
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+            <Field label="Catatan" htmlFor="prod-note">
+              <TextInput id="prod-note" placeholder="Kocok pagi" value={note} onChange={(e) => setNote(e.target.value)} />
+            </Field>
+          </>
+        )}
+        {message && <div className="mb-3"><Alert tone={message.tone}>{message.text}</Alert></div>}
+        <Button type="submit" variant="action" className="w-full" disabled={busy || !item || !valid}>
+          {busy ? 'Menyimpan…' : 'Simpan produksi'}
+        </Button>
+      </form>
+    </Card>
+  )
+}
+
+function MovementForm({ chips, type, items, preselect, onSaved }: {
+  chips: ReactNode
+  type: MoveType
   items: StockRow[]
   preselect?: string
   onSaved: () => Promise<void>
 }) {
   const { api, outlet } = useSession()
-  const [type, setType] = useState<MoveType>('restock')
   const [itemId, setItemId] = useState(preselect ?? '')
   const [amount, setAmount] = useState('')
   const [sign, setSign] = useState<1 | -1>(1)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string }>()
-  const item = items.find((i) => i.stock_item_id === itemId)
+  // A prep item only goes up through Produksi, so Restock lists raw items only (S7b note).
+  const choices = type === 'restock' ? items.filter((i) => i.kind !== 'prep') : items
+  const item = choices.find((i) => i.stock_item_id === itemId)
   const displayUnit = item?.display_unit ?? item?.unit ?? ''
 
   async function submit(event: FormEvent) {
@@ -271,28 +441,14 @@ function MovementForm({ items, preselect, onSaved }: {
     }
   }
 
-  const typeButton = (value: MoveType, label: string) => (
-    <button type="button" aria-pressed={type === value} onClick={() => setType(value)}
-      className={`h-8 flex-1 rounded-md border text-[12px] ${type === value ? 'border-primary bg-primary-soft font-semibold text-primary' : 'border-border'}`}>
-      {label}
-    </button>
-  )
-
   return (
     <Card title="Catat pergerakan stok">
       <form onSubmit={submit} noValidate>
-        <div className="mb-3">
-          <div className="mb-1 text-[13px] font-semibold">Tipe</div>
-          <div className="flex gap-2">
-            {typeButton('restock', 'Restock')}
-            {typeButton('waste', 'Waste')}
-            {typeButton('adjustment', 'Adjustment')}
-          </div>
-        </div>
+        {chips}
         <Field label="Bahan" htmlFor="move-item">
           <Select id="move-item" value={itemId} onChange={(e) => setItemId(e.target.value)}>
             <option value="">Pilih bahan</option>
-            {items.map((i) => <option key={i.stock_item_id} value={i.stock_item_id}>{i.name}</option>)}
+            {choices.map((i) => <option key={i.stock_item_id} value={i.stock_item_id}>{itemLabel(i)}</option>)}
           </Select>
         </Field>
         <Field label="Jumlah & satuan" htmlFor="move-qty">

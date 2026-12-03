@@ -102,6 +102,7 @@ async def stock_view(
     await cur.execute(
         """
         select si.id as stock_item_id, si.name, si.unit::text as unit, si.display_unit,
+               si.kind::text as kind,
                coalesce(os.on_hand, 0) as on_hand, coalesce(os.low_threshold, 0) as low_threshold
         from app.stock_items si
         left join app.outlet_stock os on os.stock_item_id = si.id and os.outlet_id = %s
@@ -126,6 +127,17 @@ async def stock_view(
         """
     )
     options = {r["id"]: (r["name"], r["product_id"]) for r in await cur.fetchall()}
+    # T-150: prep items whose batch recipe uses each raw item ("lewat Whipped cream").
+    await cur.execute(
+        """
+        select r.stock_item_id, p.name from app.prep_recipe_items r
+        join app.stock_items p on p.id = r.prep_item_id where p.is_active
+        order by p.name
+        """
+    )
+    used_in_prep: dict[UUID, list[str]] = defaultdict(list)
+    for r in await cur.fetchall():
+        used_in_prep[r["stock_item_id"]].append(r["name"])
 
     counts = {"low": 0, "out": 0}
     rows = []
@@ -149,6 +161,7 @@ async def stock_view(
                     available = option_available(recipes.products.get(pid, {}), delta, stock)
                     affected.append({"name": name, "kind": "addon", "sold_out": not available})
         item["affected_products"] = affected
+        item["used_in_prep"] = used_in_prep.get(item["stock_item_id"], [])
         if status in ("low", "out") and item["status"] != status:
             continue
         if needle and needle not in item["name"].lower():
@@ -175,10 +188,18 @@ async def record_movement(
         raise ValidationFailedError("enter a positive amount", {"field": "quantity"})
     signed = -quantity if type == "waste" else quantity
     cur = await conn.execute(
-        "select 1 from app.stock_items where id = %s and is_active", (stock_item_id,)
+        "select kind::text from app.stock_items where id = %s and is_active", (stock_item_id,)
     )
-    if await cur.fetchone() is None:
+    row = await cur.fetchone()
+    if row is None:
         raise NotFoundError("stock item")
+    if row[0] == "prep" and signed > 0:
+        # FR4.14: a prep item only goes up through a production, which uses its raw items.
+        raise ConflictError(
+            "prep_item_needs_production",
+            "a prep item's stock only goes up through a production",
+            {"stock_item_id": str(stock_item_id)},
+        )
     try:
         async with conn.transaction():
             cur = await conn.execute(
@@ -209,8 +230,14 @@ async def record_movement(
     return int(row[0])
 
 
-HistoryType = Literal["restock", "waste", "adjustment", "sale"]
-"""Riwayat filter: ``sale`` ("penjualan") covers sales and their reversals."""
+HistoryType = Literal["restock", "waste", "adjustment", "sale", "production"]
+"""Riwayat filter: ``sale`` ("penjualan") covers sales and their reversals; ``production``
+("produksi", T-150) covers productions and the raw items they used."""
+
+HISTORY_GROUPS: dict[str, list[str]] = {
+    "sale": ["sale", "sale_reversal"],
+    "production": ["production", "production_use"],
+}
 
 EXPORT_MAX_ROWS = 50_000
 """Cap for one CSV export; a wider range must be split by date."""
@@ -229,7 +256,7 @@ async def movement_history(
 ) -> tuple[list[dict[str, Any]], int | None]:
     """Newest first. ``since``/``until`` are UTC ``[since, until)`` bounds (outlet-local days
     converted by the caller); ``next_cursor`` is set when more rows exist past ``limit``."""
-    types = ["sale", "sale_reversal"] if type == "sale" else [type] if type else None
+    types = HISTORY_GROUPS.get(type, [type]) if type else None
     cur = conn.cursor(row_factory=dict_row)
     await cur.execute(
         """

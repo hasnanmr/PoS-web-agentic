@@ -53,7 +53,8 @@ export function PoForm({ defaultOutletId, onCancel, onOpened }: {
 
   const suppliers = useLoad(() => api.get<{ id: string; name: string }[]>('/ops/suppliers'), 'suppliers')
   const stock = useLoad(() => api.get<StockResponse>(`/ops/outlets/${outletId}/stock`), outletId)
-  const items = useMemo(() => stock.data?.items ?? [], [stock.data])
+  // Prep items (T-150) are made through Produksi, never bought: they are not offered on a PO.
+  const items = useMemo(() => (stock.data?.items ?? []).filter((i) => i.kind !== 'prep'), [stock.data])
   const byId = useMemo(() => new Map(items.map((i) => [i.stock_item_id, i])), [items])
 
   const total = lines.reduce((sum, l) => sum + lineSubtotal(l.quantity, Number(l.unitPrice)), 0)

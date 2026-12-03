@@ -111,10 +111,13 @@ export interface ProductRow {
   status: ProductStatus
 }
 
+export type StockKind = 'raw' | 'prep'
+
 export interface RecipeLine {
   stock_item_id: string
   stock_item: string
   unit: Unit
+  kind?: StockKind
   quantity: string
 }
 
@@ -158,7 +161,46 @@ export interface StockItem {
   name: string
   unit: Unit
   display_unit: DisplayUnit | null
+  kind: StockKind
+  batch_yield: string | null
   thresholds: { outlet_id: string; low_threshold: string }[]
+}
+
+// O6b · Bahan setengah jadi (T-150)
+export interface PrepItemRow {
+  stock_item_id: string
+  name: string
+  unit: Unit
+  display_unit: DisplayUnit | null
+  batch_yield: string | null
+  ingredient_count: number
+}
+
+export interface PrepRecipe {
+  stock_item_id: string
+  name: string
+  unit: Unit
+  display_unit: DisplayUnit | null
+  batch_yield: string | null
+  lines: { stock_item_id: string; name: string; unit: Unit; display_unit: DisplayUnit | null; quantity: string }[]
+  used_in: { product_id: string | null; addon_option_id: string | null; name: string; quantity: string }[]
+}
+
+export interface ProductionCapacity {
+  outlet_id: string
+  outlet: string
+  batches_possible: number
+  limiting_stock_item: string | null
+}
+
+// S7b / M5b · Catat produksi (T-150)
+export interface OutletPrepItem {
+  stock_item_id: string
+  name: string
+  unit: Unit
+  display_unit: DisplayUnit | null
+  batch_yield: string
+  lines: { stock_item_id: string; name: string; quantity: string; unit: Unit; display_unit: DisplayUnit | null; on_hand: string }[]
 }
 
 export interface Availability {
@@ -176,8 +218,10 @@ export interface StockRow {
   display_unit: DisplayUnit | null
   on_hand: string
   low_threshold: string
+  kind: StockKind
   status: 'ok' | 'low' | 'out'
   affected_products: { name: string; kind: 'product' | 'addon'; sold_out: boolean }[]
+  used_in_prep: string[]
 }
 
 export interface StockResponse {
@@ -188,7 +232,7 @@ export interface StockResponse {
 export interface Movement {
   id: number
   at: string
-  type: 'sale' | 'sale_reversal' | 'restock' | 'waste' | 'adjustment'
+  type: 'sale' | 'sale_reversal' | 'restock' | 'waste' | 'adjustment' | 'production' | 'production_use'
   quantity: string
   unit: Unit
   display_unit: DisplayUnit | null

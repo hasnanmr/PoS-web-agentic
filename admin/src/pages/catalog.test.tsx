@@ -14,11 +14,11 @@ const STOCK: StockResponse = {
   counts: { low: 1, out: 1 },
   items: [
     { stock_item_id: 'kopi', name: 'Biji kopi house blend', unit: 'g', display_unit: 'kg', on_hand: '2400.000',
-      low_threshold: '1000.000', status: 'ok', affected_products: [] },
+      low_threshold: '1000.000', status: 'ok', affected_products: [], kind: 'raw', used_in_prep: [] },
     { stock_item_id: 'matcha', name: 'Bubuk matcha', unit: 'g', display_unit: 'g', on_hand: '180.000',
-      low_threshold: '200.000', status: 'low', affected_products: [{ name: 'Matcha Latte', kind: 'product', sold_out: false }] },
+      low_threshold: '200.000', status: 'low', affected_products: [{ name: 'Matcha Latte', kind: 'product', sold_out: false }], kind: 'raw', used_in_prep: [] },
     { stock_item_id: 'croissant', name: 'Croissant (frozen)', unit: 'pcs', display_unit: 'pcs', on_hand: '0.000',
-      low_threshold: '10.000', status: 'out', affected_products: [{ name: 'Croissant Butter', kind: 'product', sold_out: true }] },
+      low_threshold: '10.000', status: 'out', affected_products: [{ name: 'Croissant Butter', kind: 'product', sold_out: true }], kind: 'raw', used_in_prep: [] },
   ],
 }
 

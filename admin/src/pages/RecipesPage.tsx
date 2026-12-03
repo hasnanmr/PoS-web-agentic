@@ -1,19 +1,25 @@
-// Wireframe O6 — Resep & Bahan (T-019, T-021, T-022, T-066).
+// Wireframe O6 — Resep & Bahan (T-019, T-021, T-022, T-066), O6b — Bahan setengah jadi (T-150).
 // Tabs: Resep menu (GET/PUT /owner/products/{id}/recipe, add-on deltas via
-// /owner/addon-options/{id}/recipe, GET /owner/products/{id}/availability),
+// /owner/addon-options/{id}/recipe, GET /owner/products/{id}/availability; picker labels prep items
+// "· setengah jadi"),
+// Bahan setengah jadi (O6b: GET /owner/prep-items, GET/PUT /owner/prep-items/{id}/recipe,
+// GET /owner/prep-items/{id}/production-capacity, "+ Bahan setengah jadi baru" = POST /owner/stock-items kind prep),
 // Daftar bahan (GET/POST/PATCH/DELETE /owner/stock-items; Edit nama + satuan dasar, Hapus = arsip), Threshold per outlet
 // (PUT /owner/stock-items/{id}/thresholds).
 import { useState } from 'react'
 import { useSession } from '../app/session'
 import { errorMessage } from '../lib/api'
-import { displayFactor, formatDelta, plainQuantity } from '../lib/format'
-import type { AddonOption, Availability, DisplayUnit, ProductDetail, ProductRow, RecipeLine, StockItem, Unit } from '../lib/types'
+import { displayFactor, formatDelta, formatQty, itemLabel, plainQuantity } from '../lib/format'
+import type {
+  AddonOption, Availability, DisplayUnit, PrepItemRow, PrepRecipe, ProductDetail, ProductRow, ProductionCapacity,
+  RecipeLine, StockItem, Unit,
+} from '../lib/types'
 import { useLoad } from '../lib/useLoad'
 import { PageHeader } from '../layout/PageHeader'
 import { Dialog } from './po/ui'
 import { Alert, Button, Card, Field, LinkButton, Loading, Select, TextInput } from '../ui/kit'
 
-type Tab = 'recipe' | 'items' | 'thresholds'
+type Tab = 'recipe' | 'prep' | 'items' | 'thresholds'
 
 export default function RecipesPage() {
   const [tab, setTab] = useState<Tab>('recipe')
@@ -30,12 +36,14 @@ export default function RecipesPage() {
       <PageHeader title="Resep & Bahan" />
       <div role="tablist" className="flex flex-wrap gap-2 border-b border-border bg-surface px-4 py-2 md:px-6">
         {tabButton('recipe', 'Resep menu')}
+        {tabButton('prep', 'Bahan setengah jadi')}
         {tabButton('items', 'Daftar bahan')}
         {tabButton('thresholds', 'Threshold per outlet')}
       </div>
       <div className="p-4 md:p-6">
         {stockItems.error ? <Alert>{errorMessage(stockItems.error)}</Alert> : null}
         {tab === 'recipe' && <RecipeTab stockItems={stockItems.data ?? []} />}
+        {tab === 'prep' && <PrepTab stockItems={stockItems.data ?? []} reloadItems={stockItems.reload} />}
         {tab === 'items' && <ItemsTab items={stockItems.data} reload={stockItems.reload} />}
         {tab === 'thresholds' && <ThresholdTab items={stockItems.data} reload={stockItems.reload} />}
       </div>
@@ -83,24 +91,27 @@ function RecipeTab({ stockItems }: { stockItems: StockItem[] }) {
   )
 }
 
-function LinesEditor({ lines, onChange, stockItems, allowNegative }: {
+function LinesEditor({ lines, onChange, stockItems, allowNegative, rawOnly }: {
   lines: LineDraft[]
   onChange: (lines: LineDraft[]) => void
   stockItems: StockItem[]
   allowNegative?: boolean
+  /** O6b batch recipe: raw ingredients only (one level). */
+  rawOnly?: boolean
 }) {
+  const choices = rawOnly ? stockItems.filter((s) => s.kind !== 'prep') : stockItems
   const unitOf = (id: string) => stockItems.find((s) => s.id === id)?.unit ?? ''
   const update = (i: number, patch: Partial<LineDraft>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)))
   return (
     <div>
       <div className="grid grid-cols-[1fr_90px_40px_24px] gap-2 pb-1 text-[11px] tracking-wide text-text-muted uppercase">
-        <span>Bahan</span><span>Jumlah</span><span>Satuan</span><span />
+        <span>{rawOnly ? 'Bahan baku' : 'Bahan'}</span><span>Jumlah</span><span>Satuan</span><span />
       </div>
       {lines.map((l, i) => (
         <div key={i} className="grid grid-cols-[1fr_90px_40px_24px] items-center gap-2 py-1">
           <Select aria-label={`Bahan ${i + 1}`} className="h-8" value={l.stock_item_id} onChange={(e) => update(i, { stock_item_id: e.target.value })}>
             <option value="">Pilih bahan</option>
-            {stockItems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            {choices.map((s) => <option key={s.id} value={s.id}>{itemLabel(s)}</option>)}
           </Select>
           <TextInput aria-label={`Jumlah ${i + 1}`} inputMode="decimal" className="h-8" value={l.amount}
             placeholder={allowNegative ? '±' : ''}
@@ -110,7 +121,10 @@ function LinesEditor({ lines, onChange, stockItems, allowNegative }: {
             onClick={() => onChange(lines.filter((_, j) => j !== i))}>✕</button>
         </div>
       ))}
-      <LinkButton className="mt-1" onClick={() => onChange([...lines, { stock_item_id: '', amount: '' }])}>+ Tambah bahan</LinkButton>
+      <LinkButton className="mt-1" onClick={() => onChange([...lines, { stock_item_id: '', amount: '' }])}>
+        {rawOnly ? '+ Tambah bahan baku' : '+ Tambah bahan'}
+      </LinkButton>
+      {!rawOnly && !allowNegative && <span className="ml-1 text-[12px] text-text-muted">(bahan baku atau setengah jadi)</span>}
     </div>
   )
 }
@@ -218,6 +232,184 @@ function OptionDeltaEditor({ option, stockItems, onDone }: { option: AddonOption
   )
 }
 
+// O6b · Bahan setengah jadi -----------------------------------------------------------------
+
+function PrepTab({ stockItems, reloadItems }: { stockItems: StockItem[]; reloadItems: () => Promise<void> }) {
+  const { api } = useSession()
+  const prepItems = useLoad(() => api.get<PrepItemRow[]>('/owner/prep-items'), 'prep-items')
+  const [selected, setSelected] = useState<string>()
+  const [creating, setCreating] = useState(false)
+  const current = selected ?? prepItems.data?.[0]?.stock_item_id
+  const yieldText = (p: PrepItemRow) => (p.batch_yield ? ` · hasil ${formatQty(p.batch_yield, p.unit, p.display_unit)}` : '')
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[260px_1fr]">
+      <Card title="Pilih bahan setengah jadi">
+        {prepItems.error ? <Alert>{errorMessage(prepItems.error)}</Alert> : null}
+        {prepItems.loading && !prepItems.data ? <Loading /> : (
+          <ul>
+            {(prepItems.data ?? []).map((p) => (
+              <li key={p.stock_item_id}>
+                <button type="button" onClick={() => setSelected(p.stock_item_id)}
+                  className={`w-full rounded-md px-2 py-2 text-left text-[12px] ${current === p.stock_item_id ? 'bg-primary-soft' : 'hover:bg-page'}`}>
+                  {p.name} · {p.ingredient_count ? `${p.ingredient_count} bahan${yieldText(p)}` : <span className="text-danger">belum ada resep</span>}
+                </button>
+              </li>
+            ))}
+            <li>
+              <LinkButton className="mt-1 px-2" onClick={() => setCreating(true)}>+ Bahan setengah jadi baru</LinkButton>
+            </li>
+          </ul>
+        )}
+      </Card>
+      {current ? (
+        <PrepEditor key={current} itemId={current} stockItems={stockItems}
+          onSaved={() => void prepItems.reload()} />
+      ) : prepItems.data ? (
+        <Card title="Bahan setengah jadi">
+          <p className="text-[12px] text-text-muted">
+            Belum ada bahan setengah jadi. Buat dulu (mis. whipped cream, milk base), lalu isi resep 1 batch dari bahan baku.
+          </p>
+        </Card>
+      ) : null}
+      {creating && (
+        <NewPrepItemDialog onClose={() => setCreating(false)}
+          onSave={async (body) => {
+            const created = await api.post<{ id: string }>('/owner/stock-items', { ...body, kind: 'prep' })
+            setCreating(false)
+            await Promise.all([prepItems.reload(), reloadItems()])
+            setSelected(created.id)
+          }} />
+      )}
+    </div>
+  )
+}
+
+function PrepEditor({ itemId, stockItems, onSaved }: { itemId: string; stockItems: StockItem[]; onSaved: () => void }) {
+  const { api } = useSession()
+  const recipe = useLoad(() => api.get<PrepRecipe>(`/owner/prep-items/${itemId}/recipe`), itemId)
+  const capacity = useLoad(() => api.get<ProductionCapacity[]>(`/owner/prep-items/${itemId}/production-capacity`), itemId)
+  const [lines, setLines] = useState<LineDraft[]>()
+  const [yieldDraft, setYieldDraft] = useState('')
+  const [shown, setShown] = useState<PrepRecipe>()
+  const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string }>()
+  if (recipe.data !== shown) {
+    setShown(recipe.data)
+    if (recipe.data) {
+      setLines(recipe.data.lines.map((l) => ({ stock_item_id: l.stock_item_id, amount: plainQuantity(l.quantity) })))
+      setYieldDraft(recipe.data.batch_yield ? plainQuantity(recipe.data.batch_yield) : '')
+    }
+  }
+  if (recipe.error) return <Alert>{errorMessage(recipe.error)}</Alert>
+  if (!recipe.data || !lines) return <Loading />
+  const item = recipe.data
+  const yieldNumber = Number(yieldDraft.replace(',', '.'))
+  const canSave = toBody(lines).length > 0 && yieldNumber > 0
+
+  async function save() {
+    try {
+      await api.put(`/owner/prep-items/${itemId}/recipe`, {
+        batch_yield: yieldDraft.replace(',', '.'),
+        lines: toBody(lines ?? []),
+      })
+      await Promise.all([recipe.reload(), capacity.reload()])
+      setMessage({ tone: 'success', text: 'Resep disimpan. Berlaku untuk produksi berikutnya.' })
+      onSaved()
+    } catch (e) {
+      setMessage({ tone: 'danger', text: errorMessage(e) })
+    }
+  }
+
+  return (
+    <Card title={`Resep: ${item.name} (1 batch)`}>
+      <LinesEditor lines={lines} onChange={setLines} stockItems={stockItems} rawOnly />
+
+      <h3 className="mt-5 mb-2 text-[13px] font-semibold">Hasil per batch</h3>
+      <div className="grid grid-cols-[110px_1fr] items-center gap-x-3 gap-y-3 text-[12px]">
+        <label htmlFor="batch-yield">Hasil 1 batch</label>
+        <span className="flex items-center gap-2">
+          <TextInput id="batch-yield" inputMode="decimal" className="h-8 w-24" value={yieldDraft}
+            onChange={(e) => setYieldDraft(e.target.value.replace(/[^\d.,]/g, ''))} />
+          {item.unit}
+          {yieldNumber > 0 && item.display_unit && item.display_unit !== item.unit && (
+            <span className="text-text-muted">· tampil sebagai {formatQty(yieldNumber, item.unit, item.display_unit)}</span>
+          )}
+        </span>
+        <span>Satuan</span>
+        <span>{item.unit} <span className="text-text-muted">(satuan dasar {item.name} di Daftar bahan)</span></span>
+        <span>Dipakai di menu</span>
+        <span>
+          {item.used_in.length
+            ? item.used_in.map((u) => `${u.name} · ${formatQty(u.quantity, item.unit)}`).join('   ·   ')
+            : <span className="text-text-muted">Belum dipakai di resep menu.</span>}
+        </span>
+      </div>
+      <p className="mt-3 text-[12px]">Hanya bahan baku yang bisa dipilih (satu level).</p>
+
+      <div className="mt-5 rounded-md bg-page p-3 text-[12px]">
+        <p className="font-semibold">Simulasi produksi per outlet (dari stok bahan baku saat ini)</p>
+        {capacity.error ? <div className="mt-1"><Alert>{errorMessage(capacity.error)}</Alert></div> : null}
+        <p className="mt-1">
+          {item.lines.length === 0
+            ? <span className="text-text-muted">Isi resep dulu untuk melihat simulasi.</span>
+            : (capacity.data ?? []).map((c, i) => (
+              <span key={c.outlet_id} className={c.batches_possible === 0 ? 'text-danger' : ''}>
+                {i > 0 && ' · '}
+                {c.outlet}: {c.batches_possible === 0
+                  ? `0 batch${c.limiting_stock_item ? ` (${c.limiting_stock_item.toLowerCase()} habis)` : ''}`
+                  : `bisa ${c.batches_possible} batch`}
+              </span>
+            ))}
+        </p>
+        <p className="mt-1 text-text-muted">Produksi dicatat di Stok → “+ Catat produksi”; bahan baku dipotong saat produksi.</p>
+      </div>
+      <p className="mt-3 text-[11px] text-text-muted">Min. 1 bahan baku, hasil per batch &gt; 0. Perubahan resep berlaku untuk produksi berikutnya.</p>
+      {message && <div className="mt-3"><Alert tone={message.tone}>{message.text}</Alert></div>}
+      <div className="mt-3 flex justify-end">
+        <Button variant="action" onClick={save} disabled={!canSave}>Simpan resep</Button>
+      </div>
+    </Card>
+  )
+}
+
+function NewPrepItemDialog({ onClose, onSave }: {
+  onClose: () => void
+  onSave: (body: { name: string; unit: Unit }) => Promise<void>
+}) {
+  const [name, setName] = useState('')
+  const [unit, setUnit] = useState<Unit>('g')
+  const [error, setError] = useState<string>()
+  return (
+    <Dialog label="Bahan setengah jadi baru" onClose={onClose}>
+      <form onSubmit={async (e) => {
+        e.preventDefault()
+        try {
+          await onSave({ name: name.trim(), unit })
+        } catch (err) {
+          setError(errorMessage(err))
+        }
+      }}>
+        <h3 className="text-[16px] font-semibold">Bahan setengah jadi baru</h3>
+        <div className="mt-3 flex flex-col gap-3">
+          <Field label="Nama bahan" htmlFor="new-prep-name">
+            <TextInput id="new-prep-name" placeholder="mis. Whipped cream" value={name} onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <Field label="Satuan dasar" htmlFor="new-prep-unit"
+            hint="Jenis bahan tidak bisa diubah setelah bahan punya movement atau dipakai di resep.">
+            <Select id="new-prep-unit" value={unit} onChange={(e) => setUnit(e.target.value as Unit)}>
+              <option value="g">g</option><option value="ml">ml</option><option value="pcs">pcs</option>
+            </Select>
+          </Field>
+        </div>
+        {error && <div className="mt-3"><Alert>{error}</Alert></div>}
+        <div className="mt-4 flex gap-3">
+          <Button type="submit" className="h-8" disabled={!name.trim()}>Simpan</Button>
+          <LinkButton type="button" onClick={onClose}>Batal</LinkButton>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
 const DISPLAY_OPTIONS: Record<Unit, DisplayUnit[]> = { g: ['g', 'kg'], ml: ['ml', 'L'], pcs: ['pcs'] }
 
 function ItemsTab({ items, reload }: { items?: StockItem[]; reload: () => Promise<void> }) {
@@ -246,7 +438,7 @@ function ItemsTab({ items, reload }: { items?: StockItem[]; reload: () => Promis
         <tbody>
           {items.map((i) => (
             <tr key={i.id} className="border-t border-border">
-              <td className="py-2">{i.name}</td>
+              <td className="py-2">{itemLabel(i)}</td>
               <td className="py-2">{i.unit}</td>
               <td className="py-2">
                 <Select aria-label={`Tampilan ${i.name}`} className="h-8 w-auto" value={i.display_unit ?? i.unit}
@@ -290,7 +482,7 @@ function ItemsTab({ items, reload }: { items?: StockItem[]; reload: () => Promis
         <Dialog label="Hapus bahan" onClose={() => setDeleting(undefined)}>
           <h3 className="text-[16px] font-semibold">Hapus &quot;{deleting.name}&quot;?</h3>
           <p className="mt-2 text-[12px] text-text-muted">
-            Bahan hilang dari daftar, stok, dan pilihan resep/PO. Riwayat stok dan PO lama tetap tersimpan. Bahan yang masih dipakai di resep tidak bisa dihapus.
+            Bahan hilang dari daftar, stok, dan pilihan resep/PO. Riwayat stok dan PO lama tetap tersimpan. Bahan yang masih dipakai di resep (menu, add-on, atau resep bahan setengah jadi) tidak bisa dihapus.
           </p>
           <div className="mt-4 flex gap-3">
             <Button variant="danger" className="h-8" onClick={() => {
@@ -387,7 +579,7 @@ function ThresholdTab({ items, reload }: { items?: StockItem[]; reload: () => Pr
         <tbody>
           {items.map((i) => (
             <tr key={i.id} className="border-t border-border">
-              <td className="py-2">{i.name}</td>
+              <td className="py-2">{itemLabel(i)}</td>
               <td className="py-2">
                 <span className="flex items-center gap-2">
                   <TextInput aria-label={`Threshold ${i.name}`} inputMode="decimal" className="h-8 w-24"

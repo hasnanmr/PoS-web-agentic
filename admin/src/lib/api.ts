@@ -2,6 +2,7 @@
  * REST client for the FastAPI backend (docs/architecture/api-boundaries.md §4).
  * Sends the Supabase access token; errors arrive as {"error": {code, message, details}}.
  */
+import { formatQty } from './format'
 
 export class ApiError extends Error {
   readonly status: number
@@ -98,6 +99,10 @@ const ERROR_COPY: Record<string, string> = {
   stock_item_name_taken: 'Nama bahan sudah dipakai.',
   stock_item_unit_locked: 'Satuan dasar tidak bisa diubah karena bahan ini sudah punya stok, resep, atau PO.',
   stock_item_in_recipe: 'Bahan ini masih dipakai di resep. Lepas dulu dari resep, lalu hapus.',
+  stock_item_in_prep_recipe: 'Bahan ini masih dipakai di resep bahan setengah jadi. Lepas dulu dari resep itu, lalu hapus.',
+  stock_item_kind_locked: 'Jenis bahan tidak bisa diubah karena bahan ini sudah punya stok, resep, atau PO.',
+  prep_item_needs_production: 'Stok bahan setengah jadi hanya bertambah lewat Produksi.',
+  prep_recipe_missing: 'Bahan setengah jadi ini belum punya resep. Isi resep 1 batch dulu di Resep & Bahan.',
   item_sold_out: 'Item habis.',
   photo_required: 'Tambahkan foto dulu sebelum mengaktifkan item ini.',
   storage_not_configured: 'Penyimpanan foto belum dikonfigurasi di server.',
@@ -153,6 +158,15 @@ const ERROR_COPY: Record<string, string> = {
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.code === 'insufficient_stock' && typeof error.details.stock_item === 'string' && typeof error.details.needed === 'string') {
+      // S7b: "Stok heavy cream tidak cukup (butuh 900 ml, ada 450 ml)"
+      const unit = String(error.details.unit ?? '')
+      const shown = typeof error.details.display_unit === 'string' ? error.details.display_unit : null
+      return `Stok ${error.details.stock_item.toLowerCase()} tidak cukup (butuh ${formatQty(error.details.needed, unit, shown)}, ada ${formatQty(String(error.details.on_hand ?? '0'), unit, shown)})`
+    }
+    if (error.code === 'validation_failed' && error.details.reason === 'prep_ingredient_not_raw') {
+      return 'Hanya bahan baku yang bisa dipilih untuk resep bahan setengah jadi (satu level).'
+    }
     if (error.code === 'validation_failed' && typeof error.details.max_rows === 'number') {
       return `Terlalu banyak data (maks ${error.details.max_rows.toLocaleString('id-ID')} baris). Persempit rentang tanggal.`
     }
