@@ -106,6 +106,9 @@ def create_app(
                 str(settings.database_url),
                 min_size=settings.db_pool_min_size,
                 max_size=settings.db_pool_max_size,
+                max_lifetime_seconds=settings.db_pool_max_lifetime_seconds,
+                statement_timeout_ms=settings.db_statement_timeout_ms,
+                tcp_user_timeout_ms=settings.db_tcp_user_timeout_ms,
             )
             await pool.open(wait=False)
             app.state.db_pool = pool

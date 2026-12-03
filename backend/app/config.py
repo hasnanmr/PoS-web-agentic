@@ -81,9 +81,13 @@ class Settings(BaseSettings):
     # Admin app URL: where invitation emails send people to set their password.
     admin_app_url: AnyHttpUrl | None = None
 
-    # Connection pool (transaction pooler, port 6543 on Supabase; Appendix A.1/B.4).
+    # Connection pool (Appendix A.1/B.4).
     db_pool_min_size: int = Field(default=1, ge=0, le=50)
     db_pool_max_size: int = Field(default=5, ge=1, le=100)
+    # Hung-connection guards (app.db.create_pool). 0 turns a timeout off.
+    db_pool_max_lifetime_seconds: int = Field(default=1800, ge=60, le=86400)
+    db_statement_timeout_ms: int = Field(default=30_000, ge=0, le=600_000)
+    db_tcp_user_timeout_ms: int = Field(default=30_000, ge=0, le=600_000)
 
     # Web chat agent (FR6.3, FR6.6; PRD §9): any OpenAI-compatible chat completions API with
     # tool calling, so the provider changes without code changes. Optional in every
