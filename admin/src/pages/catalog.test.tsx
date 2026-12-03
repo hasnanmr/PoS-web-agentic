@@ -146,6 +146,12 @@ describe('O5 Menu & Add-on', () => {
     expect(screen.getByLabelText('Nama grup')).toHaveAttribute('placeholder', 'Mis. Pilihan ayam')
     expect(screen.getByLabelText('Opsi 1')).toHaveAttribute('placeholder', 'Mis. Paha')
     expect(screen.getByLabelText('Harga opsi 1')).toHaveAttribute('placeholder', 'mis. 5000')
+    // The option name fills the row; the price box stays narrow (it used to take the full width
+    // and squeeze the name to a sliver, so "Dada / Paha / Sayap" had nowhere to be typed).
+    expect(screen.getByLabelText('Opsi 1')).toHaveClass('flex-1', 'min-w-0')
+    expect(screen.getByLabelText('Harga opsi 1')).toHaveClass('w-24', 'shrink-0')
+    expect(screen.getByLabelText('Harga opsi 1')).not.toHaveClass('w-full')
+    expect(screen.getByLabelText('Pilihan')).not.toHaveClass('w-full')
   })
 })
 

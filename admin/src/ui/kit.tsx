@@ -64,8 +64,21 @@ const control =
   'h-9 w-full rounded-md border border-border bg-surface px-2.5 text-[13px] text-text ' +
   'placeholder:text-text-muted focus:border-primary focus:outline-none disabled:bg-page'
 
+/**
+ * Control classes plus the caller's. A caller width (w-20, w-auto) or height (h-8) replaces the
+ * default w-full / h-9: both would sit in the same CSS layer and Tailwind's order, not the
+ * className order, picks the winner (w-full beat w-20 and squeezed the add-on option name).
+ */
+export function controlClass(extra = ''): string {
+  const tokens = extra.split(/\s+/).filter(Boolean)
+  const base = control.split(' ').filter((c) =>
+    !(c === 'w-full' && tokens.some((t) => t.startsWith('w-')))
+    && !(c === 'h-9' && tokens.some((t) => t.startsWith('h-'))))
+  return [...base, ...tokens].join(' ')
+}
+
 export function TextInput(props: ComponentProps<'input'>) {
-  return <input {...props} className={`${control} ${props.className ?? ''}`} />
+  return <input {...props} className={controlClass(props.className)} />
 }
 
 /** Password field with an eye icon toggle so the user can check what they typed. */
@@ -73,7 +86,7 @@ export function PasswordInput(props: Omit<ComponentProps<'input'>, 'type'>) {
   const [visible, setVisible] = useState(false)
   return (
     <div className="relative">
-      <input {...props} type={visible ? 'text' : 'password'} className={`${control} pr-10 ${props.className ?? ''}`} />
+      <input {...props} type={visible ? 'text' : 'password'} className={controlClass(`pr-10 ${props.className ?? ''}`)} />
       <button type="button" aria-pressed={visible} aria-controls={props.id}
         aria-label={visible ? 'Sembunyikan password' : 'Lihat password'}
         title={visible ? 'Sembunyikan password' : 'Lihat password'}
@@ -91,7 +104,7 @@ export function PasswordInput(props: Omit<ComponentProps<'input'>, 'type'>) {
 }
 
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} className={`${control} ${props.className ?? ''}`} />
+  return <select {...props} className={controlClass(props.className)} />
 }
 
 type Variant = 'action' | 'primary' | 'ghost' | 'danger'
