@@ -456,10 +456,10 @@ function GroupEditor({ group, productId, priceOutlet, onDone, onError }: {
       </div>
       {options.map((o, i) => (
         <div key={o.id ?? `new-${i}`} className="flex items-center gap-2">
-          <TextInput aria-label={`Opsi ${i + 1}`} placeholder={i === 0 ? 'Mis. Paha' : 'Mis. Jamur'} className="h-8 flex-1" value={o.name}
+          <TextInput aria-label={`Opsi ${i + 1}`} placeholder={i === 0 ? 'Mis. Paha' : 'Mis. Jamur'} className="h-8 min-w-0 flex-1" value={o.name}
             onChange={(e) => update(i, { name: e.target.value })} />
           <span className="text-text-muted">+Rp</span>
-          <TextInput aria-label={`Harga opsi ${i + 1}`} inputMode="numeric" placeholder="mis. 5000" className="h-8 w-20" value={o.price}
+          <TextInput aria-label={`Harga opsi ${i + 1}`} inputMode="numeric" placeholder="mis. 5000" className="h-8 w-24 shrink-0" value={o.price}
             onChange={(e) => update(i, { price: e.target.value.replace(/\D/g, '') })} />
           <button type="button" aria-label={`Hapus opsi ${i + 1}`} className="text-text-muted hover:text-danger"
             onClick={() => setOptions(options.filter((_, j) => j !== i))}>✕</button>
