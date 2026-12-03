@@ -640,7 +640,7 @@ async def _prepare_line(conn: AsyncConnection, index: int, line: dict[str, Any])
     stock_item_id = line.get("stock_item_id")
     if stock_item_id is not None:
         cur = await conn.execute(
-            "select name, unit::text from app.stock_items where id = %s and is_active",
+            "select name, unit::text, kind::text from app.stock_items where id = %s and is_active",
             (stock_item_id,),
         )
         item = await cur.fetchone()
@@ -648,7 +648,14 @@ async def _prepare_line(conn: AsyncConnection, index: int, line: dict[str, Any])
             raise ValidationFailedError(
                 "this stock item does not exist", {"field": f"{field}.stock_item_id"}
             )
-        name, base_unit = item
+        name, base_unit, kind = item
+        if kind == "prep":
+            # FR4.14: prep items are made from raw items (S7b production), never bought.
+            raise ConflictError(
+                "prep_item_needs_production",
+                f"{name} is a prep item; record a production instead of buying it",
+                {"field": f"{field}.stock_item_id"},
+            )
         factor = UNIT_FACTOR[base_unit].get(unit)
         if factor is None:
             raise ValidationFailedError(

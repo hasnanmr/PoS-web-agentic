@@ -183,3 +183,8 @@ export function formatMinutes(minutes: number, long = false): string {
   const unit = long ? 'mnt' : 'm'
   return h ? `${h} j ${m} ${unit}` : `${minutes % 60} ${unit}`
 }
+
+/** "Milk base · setengah jadi": how prep items (T-150) are named in pickers and lists (O6, S7). */
+export function itemLabel(item: { name: string; kind?: string }): string {
+  return item.kind === 'prep' ? `${item.name} · setengah jadi` : item.name
+}

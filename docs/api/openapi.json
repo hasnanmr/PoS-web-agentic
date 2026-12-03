@@ -4107,7 +4107,9 @@
               "sale_reversal",
               "restock",
               "waste",
-              "adjustment"
+              "adjustment",
+              "production",
+              "production_use"
             ],
             "title": "Type",
             "type": "string"
@@ -5789,6 +5791,60 @@
         "title": "OutletPoPage",
         "type": "object"
       },
+      "OutletPrepItem": {
+        "properties": {
+          "batch_yield": {
+            "title": "Batch Yield",
+            "type": "string"
+          },
+          "display_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Unit"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PrepLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "stock_item_id": {
+            "format": "uuid",
+            "title": "Stock Item Id",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "g",
+              "ml",
+              "pcs"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stock_item_id",
+          "name",
+          "unit",
+          "display_unit",
+          "batch_yield",
+          "lines"
+        ],
+        "title": "OutletPrepItem",
+        "type": "object"
+      },
       "OutletPriceItem": {
         "properties": {
           "outlet_id": {
@@ -7038,6 +7094,352 @@
         "title": "PoSummary",
         "type": "object"
       },
+      "PrepItemRow": {
+        "properties": {
+          "batch_yield": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Yield"
+          },
+          "display_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "g",
+                  "kg",
+                  "ml",
+                  "L",
+                  "pcs"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Unit"
+          },
+          "ingredient_count": {
+            "title": "Ingredient Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "stock_item_id": {
+            "format": "uuid",
+            "title": "Stock Item Id",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "g",
+              "ml",
+              "pcs"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stock_item_id",
+          "name",
+          "unit",
+          "display_unit",
+          "batch_yield",
+          "ingredient_count"
+        ],
+        "title": "PrepItemRow",
+        "type": "object"
+      },
+      "PrepLine": {
+        "properties": {
+          "display_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Unit"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "on_hand": {
+            "title": "On Hand",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Base unit, for one batch",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "stock_item_id": {
+            "format": "uuid",
+            "title": "Stock Item Id",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "g",
+              "ml",
+              "pcs"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stock_item_id",
+          "name",
+          "quantity",
+          "unit",
+          "display_unit",
+          "on_hand"
+        ],
+        "title": "PrepLine",
+        "type": "object"
+      },
+      "PrepRecipe": {
+        "properties": {
+          "batch_yield": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Yield"
+          },
+          "display_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "g",
+                  "kg",
+                  "ml",
+                  "L",
+                  "pcs"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Unit"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PrepRecipeLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "stock_item_id": {
+            "format": "uuid",
+            "title": "Stock Item Id",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "g",
+              "ml",
+              "pcs"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "used_in": {
+            "items": {
+              "$ref": "#/components/schemas/PrepUsedIn"
+            },
+            "title": "Used In",
+            "type": "array"
+          }
+        },
+        "required": [
+          "stock_item_id",
+          "name",
+          "unit",
+          "display_unit",
+          "batch_yield",
+          "lines",
+          "used_in"
+        ],
+        "title": "PrepRecipe",
+        "type": "object"
+      },
+      "PrepRecipeIn": {
+        "properties": {
+          "batch_yield": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Batch Yield"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PrepRecipeLineIn"
+            },
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "batch_yield",
+          "lines"
+        ],
+        "title": "PrepRecipeIn",
+        "type": "object"
+      },
+      "PrepRecipeLine": {
+        "properties": {
+          "display_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "g",
+                  "kg",
+                  "ml",
+                  "L",
+                  "pcs"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Unit"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "stock_item_id": {
+            "format": "uuid",
+            "title": "Stock Item Id",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "g",
+              "ml",
+              "pcs"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stock_item_id",
+          "name",
+          "unit",
+          "display_unit",
+          "quantity"
+        ],
+        "title": "PrepRecipeLine",
+        "type": "object"
+      },
+      "PrepRecipeLineIn": {
+        "properties": {
+          "quantity": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "stock_item_id": {
+            "format": "uuid",
+            "title": "Stock Item Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stock_item_id",
+          "quantity"
+        ],
+        "title": "PrepRecipeLineIn",
+        "type": "object"
+      },
+      "PrepUsedIn": {
+        "properties": {
+          "addon_option_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Addon Option Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "addon_option_id",
+          "name",
+          "quantity"
+        ],
+        "title": "PrepUsedIn",
+        "type": "object"
+      },
       "PreviewItem": {
         "properties": {
           "name": {
@@ -7104,6 +7506,25 @@
           "url"
         ],
         "title": "PrivacyNotice",
+        "type": "object"
+      },
+      "ProducedQty": {
+        "properties": {
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "stock_item_id": {
+            "format": "uuid",
+            "title": "Stock Item Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stock_item_id",
+          "quantity"
+        ],
+        "title": "ProducedQty",
         "type": "object"
       },
       "ProductCreate": {
@@ -7435,6 +7856,107 @@
           "status"
         ],
         "title": "ProductRow",
+        "type": "object"
+      },
+      "ProductionCapacity": {
+        "properties": {
+          "batches_possible": {
+            "title": "Batches Possible",
+            "type": "integer"
+          },
+          "limiting_stock_item": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limiting Stock Item"
+          },
+          "outlet": {
+            "title": "Outlet",
+            "type": "string"
+          },
+          "outlet_id": {
+            "format": "uuid",
+            "title": "Outlet Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outlet_id",
+          "outlet",
+          "batches_possible",
+          "limiting_stock_item"
+        ],
+        "title": "ProductionCapacity",
+        "type": "object"
+      },
+      "ProductionCreate": {
+        "properties": {
+          "batches": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Batches"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "prep_item_id": {
+            "format": "uuid",
+            "title": "Prep Item Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prep_item_id",
+          "batches"
+        ],
+        "title": "ProductionCreate",
+        "type": "object"
+      },
+      "ProductionCreated": {
+        "properties": {
+          "produced": {
+            "$ref": "#/components/schemas/ProducedQty"
+          },
+          "production_batch_id": {
+            "format": "uuid",
+            "title": "Production Batch Id",
+            "type": "string"
+          },
+          "used": {
+            "items": {
+              "$ref": "#/components/schemas/ProducedQty"
+            },
+            "title": "Used",
+            "type": "array"
+          }
+        },
+        "required": [
+          "production_batch_id",
+          "produced",
+          "used"
+        ],
+        "title": "ProductionCreated",
         "type": "object"
       },
       "ProofDetail": {
@@ -7993,6 +8515,15 @@
       },
       "RecipeLineRow": {
         "properties": {
+          "kind": {
+            "default": "raw",
+            "enum": [
+              "raw",
+              "prep"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "quantity": {
             "title": "Quantity",
             "type": "string"
@@ -9493,6 +10024,15 @@
             ],
             "title": "Display Unit"
           },
+          "kind": {
+            "default": "raw",
+            "enum": [
+              "raw",
+              "prep"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "name": {
             "maxLength": 120,
             "minLength": 1,
@@ -9536,6 +10076,21 @@
             ],
             "title": "Display Unit"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "raw",
+                  "prep"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
           "name": {
             "anyOf": [
               {
@@ -9571,6 +10126,17 @@
       },
       "StockItemRow": {
         "properties": {
+          "batch_yield": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Yield"
+          },
           "display_unit": {
             "anyOf": [
               {
@@ -9592,6 +10158,14 @@
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "raw",
+              "prep"
+            ],
+            "title": "Kind",
             "type": "string"
           },
           "name": {
@@ -9631,6 +10205,8 @@
           "name",
           "unit",
           "display_unit",
+          "kind",
+          "batch_yield",
           "thresholds"
         ],
         "title": "StockItemRow",
@@ -9676,6 +10252,14 @@
             ],
             "title": "Display Unit"
           },
+          "kind": {
+            "enum": [
+              "raw",
+              "prep"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "low_threshold": {
             "title": "Low Threshold",
             "type": "string"
@@ -9710,6 +10294,14 @@
             ],
             "title": "Unit",
             "type": "string"
+          },
+          "used_in_prep": {
+            "description": "Prep items whose batch recipe uses this raw item (MENU TERDAMPAK 'lewat')",
+            "items": {
+              "type": "string"
+            },
+            "title": "Used In Prep",
+            "type": "array"
           }
         },
         "required": [
@@ -9719,8 +10311,10 @@
           "display_unit",
           "on_hand",
           "low_threshold",
+          "kind",
           "status",
-          "affected_products"
+          "affected_products",
+          "used_in_prep"
         ],
         "title": "StockRow",
         "type": "object"
@@ -12898,6 +13492,124 @@
         ]
       }
     },
+    "/api/v1/ops/outlets/{outlet_id}/prep-items": {
+      "get": {
+        "description": "S7b / M5b dropdown: prep items with a batch recipe and the outlet's raw stock.",
+        "operationId": "list_outlet_prep_items_api_v1_ops_outlets__outlet_id__prep_items_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outlet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Outlet Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OutletPrepItem"
+                  },
+                  "title": "Response List Outlet Prep Items Api V1 Ops Outlets  Outlet Id  Prep Items Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Outlet Prep Items",
+        "tags": [
+          "ops: stock"
+        ]
+      }
+    },
+    "/api/v1/ops/outlets/{outlet_id}/production-batches": {
+      "post": {
+        "description": "S7b / M5b \"Simpan produksi\": raw items down, prep item up, in one transaction.",
+        "operationId": "create_production_api_v1_ops_outlets__outlet_id__production_batches_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outlet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Outlet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductionCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Production",
+        "tags": [
+          "ops: stock"
+        ]
+      }
+    },
     "/api/v1/ops/outlets/{outlet_id}/purchase-orders": {
       "get": {
         "description": "S10 Daftar PO outlet: payment status read-only, no debt totals (also for the owner).\nChips Terbuka (`active`) / Menunggu barang (`waiting_goods`) / Ditutup (`closed`), with the\ncounts for the first two.",
@@ -13434,7 +14146,8 @@
                     "restock",
                     "waste",
                     "adjustment",
-                    "sale"
+                    "sale",
+                    "production"
                   ],
                   "type": "string"
                 },
@@ -16900,7 +17613,8 @@
                     "restock",
                     "waste",
                     "adjustment",
-                    "sale"
+                    "sale",
+                    "production"
                   ],
                   "type": "string"
                 },
@@ -17182,6 +17896,172 @@
         "summary": "Put Owner Picks",
         "tags": [
           "owner: recommendations"
+        ]
+      }
+    },
+    "/api/v1/owner/prep-items": {
+      "get": {
+        "operationId": "list_prep_items_api_v1_owner_prep_items_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PrepItemRow"
+                  },
+                  "title": "Response List Prep Items Api V1 Owner Prep Items Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Prep Items",
+        "tags": [
+          "owner: catalog"
+        ]
+      }
+    },
+    "/api/v1/owner/prep-items/{item_id}/production-capacity": {
+      "get": {
+        "operationId": "prep_production_capacity_api_v1_owner_prep_items__item_id__production_capacity_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProductionCapacity"
+                  },
+                  "title": "Response Prep Production Capacity Api V1 Owner Prep Items  Item Id  Production Capacity Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prep Production Capacity",
+        "tags": [
+          "owner: catalog"
+        ]
+      }
+    },
+    "/api/v1/owner/prep-items/{item_id}/recipe": {
+      "get": {
+        "operationId": "get_prep_recipe_api_v1_owner_prep_items__item_id__recipe_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepRecipe"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Prep Recipe",
+        "tags": [
+          "owner: catalog"
+        ]
+      },
+      "put": {
+        "operationId": "set_prep_recipe_api_v1_owner_prep_items__item_id__recipe_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepRecipeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepRecipe"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Prep Recipe",
+        "tags": [
+          "owner: catalog"
         ]
       }
     },

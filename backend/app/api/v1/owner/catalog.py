@@ -1,4 +1,5 @@
-"""Owner catalog — wireframes O5 (Menu, Add-on & Harga Outlet) and O6 (Resep & Bahan).
+"""Owner catalog — wireframes O5 (Menu, Add-on & Harga Outlet), O6 (Resep & Bahan) and O6b
+(Bahan setengah jadi, T-150).
 
 T-016 to T-019, T-022. Contract: docs/architecture/screen-endpoint-map.md → O5, O6.
 Menu photos (T-132) live in the private `menu-photos` bucket; responses carry a short-lived
@@ -21,6 +22,7 @@ from app.api.errors import ApiError
 from app.api.photos import attach_photo_urls, storage
 from app.auth.deps import OwnerOnly
 from app.core import catalog as core
+from app.core import prep_items as prep_core
 from app.core.errors import ValidationFailedError
 from app.storage import StorageError
 
@@ -70,6 +72,7 @@ class RecipeLine(BaseModel):
 class RecipeLineRow(RecipeLine):
     stock_item: str
     unit: Unit
+    kind: Literal["raw", "prep"] = "raw"  # O6 picker labels prep items "· setengah jadi"
 
 
 class OptionPrice(BaseModel):
@@ -150,6 +153,8 @@ class StockItemRow(BaseModel):
     name: str
     unit: Unit
     display_unit: DisplayUnit | None
+    kind: Literal["raw", "prep"]
+    batch_yield: Decimal | None
     thresholds: list[dict[str, UUID | Decimal]]
 
 
@@ -157,12 +162,68 @@ class StockItemCreate(BaseModel):
     name: Name120
     unit: Unit
     display_unit: DisplayUnit | None = None
+    kind: Literal["raw", "prep"] = "raw"
 
 
 class StockItemPatch(BaseModel):
     name: Name120 | None = None
     unit: Unit | None = None
     display_unit: DisplayUnit | None = None
+    kind: Literal["raw", "prep"] | None = None
+
+
+# Prep items (O6b, T-150) ---------------------------------------------------------------------
+
+
+class PrepItemRow(BaseModel):
+    stock_item_id: UUID
+    name: str
+    unit: Unit
+    display_unit: DisplayUnit | None
+    batch_yield: Decimal | None
+    ingredient_count: int
+
+
+class PrepRecipeLineIn(BaseModel):
+    stock_item_id: UUID
+    quantity: Quantity = Field(gt=0, max_digits=14, decimal_places=3)
+
+
+class PrepRecipeIn(BaseModel):
+    batch_yield: Quantity = Field(gt=0, max_digits=14, decimal_places=3)
+    lines: list[PrepRecipeLineIn]
+
+
+class PrepRecipeLine(BaseModel):
+    stock_item_id: UUID
+    name: str
+    unit: Unit
+    display_unit: DisplayUnit | None
+    quantity: Decimal
+
+
+class PrepUsedIn(BaseModel):
+    product_id: UUID | None
+    addon_option_id: UUID | None
+    name: str
+    quantity: Decimal
+
+
+class PrepRecipe(BaseModel):
+    stock_item_id: UUID
+    name: str
+    unit: Unit
+    display_unit: DisplayUnit | None
+    batch_yield: Decimal | None
+    lines: list[PrepRecipeLine]
+    used_in: list[PrepUsedIn]
+
+
+class ProductionCapacity(BaseModel):
+    outlet_id: UUID
+    outlet: str
+    batches_possible: int
+    limiting_stock_item: str | None
 
 
 class ThresholdItem(BaseModel):
@@ -477,7 +538,7 @@ async def update_stock_item(
 ) -> Response:
     ctx = owner.actor()
     fields = body.model_dump(exclude_unset=True)
-    for required in ("name", "unit"):
+    for required in ("name", "unit", "kind"):
         if fields.get(required) is None:
             fields.pop(required, None)
     async with db.transaction(_pool(request), ctx) as conn:
@@ -501,3 +562,46 @@ async def set_thresholds(
     async with db.transaction(_pool(request), ctx) as conn:
         await core.set_thresholds(conn, ctx, item_id, {t.outlet_id: t.low_threshold for t in body})
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# Prep items (O6b "Bahan setengah jadi", T-150) ---------------------------------------------
+
+
+@router.get("/prep-items")
+async def list_prep_items(request: Request, owner: OwnerOnly) -> list[PrepItemRow]:
+    async with db.transaction(_pool(request), owner.actor()) as conn:
+        rows = await prep_core.list_prep_items(conn)
+    return [PrepItemRow(**r) for r in rows]
+
+
+@router.get("/prep-items/{item_id}/recipe")
+async def get_prep_recipe(item_id: UUID, request: Request, owner: OwnerOnly) -> PrepRecipe:
+    async with db.transaction(_pool(request), owner.actor()) as conn:
+        row = await prep_core.get_recipe(conn, item_id)
+    return PrepRecipe(**row)
+
+
+@router.put("/prep-items/{item_id}/recipe")
+async def set_prep_recipe(
+    item_id: UUID, body: PrepRecipeIn, request: Request, owner: OwnerOnly
+) -> PrepRecipe:
+    ctx = owner.actor()
+    async with db.transaction(_pool(request), ctx) as conn:
+        await prep_core.set_recipe(
+            conn,
+            ctx,
+            item_id,
+            batch_yield=body.batch_yield,
+            lines=[(line.stock_item_id, line.quantity) for line in body.lines],
+        )
+        row = await prep_core.get_recipe(conn, item_id)
+    return PrepRecipe(**row)
+
+
+@router.get("/prep-items/{item_id}/production-capacity")
+async def prep_production_capacity(
+    item_id: UUID, request: Request, owner: OwnerOnly
+) -> list[ProductionCapacity]:
+    async with db.transaction(_pool(request), owner.actor()) as conn:
+        rows = await prep_core.production_capacity(conn, item_id)
+    return [ProductionCapacity(**r) for r in rows]
