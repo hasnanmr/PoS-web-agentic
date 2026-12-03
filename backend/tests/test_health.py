@@ -5,7 +5,7 @@ import asyncio
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db
+from app import db, schema_version
 from app.config import load_settings
 from app.main import create_app
 
@@ -23,6 +23,7 @@ def test_healthz() -> None:
 NOT_CONFIGURED = {
     "database": "not_configured",
     "database_pool": "not_configured",
+    "migrations": "not_configured",
     "auth": "not_configured",
     "storage": "not_configured",
 }
@@ -55,8 +56,14 @@ def ready_client(
     pool_error: Exception | None = None,
     auth_error: Exception | None = None,
     storage_error: Exception | None = None,
+    revision: str | object | None = ...,
 ) -> tuple[TestClient, FakeStorage]:
-    """A client whose four dependencies all answer, unless told to fail."""
+    """A client whose dependencies all answer (database at head), unless told otherwise."""
+    head = schema_version.classify(None).code
+    applied = head if revision is ... else revision
+
+    async def fake_revision(url: str) -> object:
+        return applied
 
     async def fake_ping(url: str) -> None:
         return None
@@ -67,6 +74,7 @@ def ready_client(
 
     monkeypatch.setattr(db, "ping", fake_ping)
     monkeypatch.setattr(db, "ping_pool", fake_ping_pool)
+    monkeypatch.setattr(db, "schema_revision", fake_revision)
     storage = FakeStorage(storage_error)
     client = make_client(database_url="postgresql://pos@localhost:5432/pos")
     state = client.app.state  # type: ignore[attr-defined]
@@ -96,6 +104,32 @@ def test_readyz_all_dependencies_ok(monkeypatch: pytest.MonkeyPatch) -> None:
     assert body["checks"] == dict.fromkeys(NOT_CONFIGURED, "ok")
     assert set(body["latency_ms"]) == set(NOT_CONFIGURED)
     assert storage.buckets == ["menu-photos"]
+    head = schema_version.classify(None).code
+    assert body["schema"] == {"status": "ok", "database": head, "code": head}
+
+
+@pytest.mark.parametrize("revision", [None, "20261117000100"])
+def test_readyz_database_behind_head_returns_503(
+    monkeypatch: pytest.MonkeyPatch, revision: str | None
+) -> None:
+    # Never migrated (None) or an older revision: the pre-deploy migration did not run
+    # (2026-12-02: deploy green while the on-prem database was empty).
+    client, _ = ready_client(monkeypatch, revision=revision)
+    response = client.get("/readyz")
+    assert response.status_code == 503
+    body = response.json()
+    assert body["status"] == "unavailable"
+    assert body["checks"]["migrations"] == "behind"
+    assert body["schema"]["database"] == revision
+
+
+def test_readyz_database_ahead_stays_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Previous deployment during a rollout, or after a rollback: migrations are additive.
+    client, _ = ready_client(monkeypatch, revision="29991231000000")
+    response = client.get("/readyz")
+    assert response.status_code == 200
+    assert response.json()["checks"]["migrations"] == "ok"
+    assert response.json()["schema"]["status"] == "ahead"
 
 
 def test_readyz_with_unreachable_database_returns_503() -> None:

@@ -168,7 +168,8 @@ On every push to `main` (each merged PR), CI runs first. If it is green:
    the commit into each build (`backend/app/BUILD_SHA`, returned as `version` by `/healthz`
    and `/readyz`; `admin/public/version.txt`).
 3. **Smoke test production** (`scripts/ci/smoke.sh`), retried for up to 5 minutes:
-   - backend `/readyz` is healthy and reports this commit;
+   - backend `/readyz` is healthy, reports this commit, and `checks.migrations` is `ok`
+     (the database is at this commit's migration head; `behind` answers 503);
    - `/api/v1/me` returns 401 without a token;
    - admin `/` serves the app and `/version.txt` is this commit.
 4. **Roll back deployments** (`scripts/ci/rollback.sh`): runs when a deploy or the smoke test

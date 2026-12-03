@@ -12,11 +12,17 @@ session mode, not transaction mode.
 Adoption: databases migrated before Alembic (with the Supabase CLI, history in
 `supabase_migrations.schema_migrations`) are stamped at the newest revision recorded
 there, so only later revisions run. Revision ids are the 14-digit SQL file prefixes.
+
+Logs are JSON lines on stdout (like the API): the target database (host, port, database,
+user; never the password), current revision, head, each revision applied (Alembic's
+"Running upgrade" lines), and the result. A failure logs "migrate failed" and exits 1, which
+stops the Railway deploy.
 """
 
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import sys
 from pathlib import Path
@@ -26,7 +32,12 @@ from alembic import command
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
+from psycopg.conninfo import conninfo_to_dict
 from sqlalchemy import create_engine, pool
+
+from app.logging import configure_logging
+
+logger = logging.getLogger("app.tools.migrate")
 
 VERSION_SCHEMA = "alembic"
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -49,6 +60,12 @@ def sqlalchemy_url() -> str:
 
 def _libpq_url() -> str:
     return sqlalchemy_url().replace("postgresql+psycopg://", "postgresql://", 1)
+
+
+def target() -> dict[str, str]:
+    """Where migrations go, without the password (for logs)."""
+    info = conninfo_to_dict(_libpq_url())
+    return {k: str(info[k]) for k in ("host", "port", "dbname", "user") if info.get(k)}
 
 
 def alembic_config() -> Config:
@@ -99,31 +116,56 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="list pending revisions only")
     parser.add_argument("--check", action="store_true", help="exit 1 if revisions are pending")
     args = parser.parse_args(argv)
+    configure_logging(
+        os.environ.get("LOG_LEVEL", "INFO"),
+        service="migrate",
+        app_env=os.environ.get("APP_ENV", "local"),
+    )
+    mode = "check" if args.check else "dry_run" if args.dry_run else "upgrade"
+    try:
+        dest = target()
+    except SystemExit as exc:
+        logger.error("migrate failed", extra={"error": str(exc), "mode": mode})
+        return 1
+    try:
+        return _run(args, mode, dest)
+    except Exception as exc:
+        logger.exception("migrate failed", extra={"target": dest, "mode": mode, "error": str(exc)})
+        return 1
 
+
+def _run(args: argparse.Namespace, mode: str, dest: dict[str, str]) -> int:
     cfg = alembic_config()
     script = ScriptDirectory.from_config(cfg)
     heads = script.get_heads()
     if len(heads) != 1:
-        raise SystemExit(f"expected one migration head, found {heads}")
+        raise RuntimeError(f"expected one migration head, found {heads}")
+    logger.info("migrate start", extra={"target": dest, "mode": mode, "head": heads[0]})
 
     baseline = _supabase_cli_revision(script)
     if baseline and not (args.dry_run or args.check):
-        print(f"adopting Supabase CLI history: stamping {baseline}")
+        logger.info("adopting Supabase CLI history", extra={"stamp": baseline})
         command.stamp(cfg, baseline)
     current = _current(script) or baseline
     pending = _pending(script, current)
-    print(f"current: {current or 'empty'} · head: {heads[0]}")
+    logger.info(
+        "migrate status",
+        extra={"current": current or "empty", "head": heads[0], "pending": pending},
+    )
     if not pending:
-        print("up to date, nothing to apply")
+        logger.info("up to date, nothing to apply", extra={"target": dest, "current": current})
         return 0
-    print("pending: " + ", ".join(pending))
     if args.check:
         return 1
     if args.dry_run:
         return 0
     command.upgrade(cfg, "head")
-    print(f"applied {len(pending)} migration(s); now at {_current(script)}")
-    return 0
+    now = _current(script)
+    logger.info(
+        "migrate done",
+        extra={"target": dest, "applied": len(pending), "current": now, "head": heads[0]},
+    )
+    return 0 if now == heads[0] else 1
 
 
 if __name__ == "__main__":
