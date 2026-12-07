@@ -53,9 +53,13 @@ Test: **Authentication → Users → Invite user** to your own address, check it
 2. Frontend: set `VITE_TURNSTILE_SITE_KEY=<site key>` on the Railway `admin` service (public value; it is built into the page).
 3. Supabase → **Authentication → Attack Protection → Enable CAPTCHA protection** → provider Turnstile → paste the **secret key**.
 
-**Order matters.** Once CAPTCHA is on, Supabase refuses *every* login, sign-up and password reset that has no CAPTCHA token, including existing owners and staff. Turn it on in step 3 only **after** the T-155 frontend (which sends the token on login too) is deployed.
+**Order matters.** Once CAPTCHA is on, Supabase refuses *every* login, sign-up, resend and password reset that has no CAPTCHA token, including existing owners and staff (token refresh and invitation links are not affected). Turn it on in step 3 only **after** the T-155 frontend (which sends the token on login too) is deployed.
 
-## 6. Turn on sign-up
+## 6. Disable the old access token hook
+
+Supabase → **Authentication → Hooks** → **Customize Access Token (JWT) Claims**: disable it (and delete `app.custom_access_token_hook` from the Supabase database if it is still there). Since ADR 0002 the backend reads tenant and role from the on-prem database, and the old hook reads the stale Supabase copy: for a new sign-up it answers `account_not_invited` and Supabase refuses the login. Check: a freshly verified test account must get a session.
+
+## 7. Turn on sign-up
 
 Supabase → **Authentication → Sign In / Providers → Email**: **Allow new users to sign up** = on, **Confirm email** = on. Keep this off until T-154 is deployed, otherwise a sign-up reaches `GET /me` before the backend accepts it.
 
@@ -65,6 +69,7 @@ Local development mirrors this in `supabase/config.toml` (`[auth] enable_signup`
 
 1. SMTP + templates + URLs (steps 1–4) — safe any time; improves invitation delivery today.
 2. Deploy T-154 (backend) and T-155 (frontend with Turnstile on login).
-3. Turnstile secret in Supabase (step 5.3).
-4. Allow new users to sign up (step 6).
-5. Smoke test: sign up with a new address → email arrives → link → Buat profil bisnis → dashboard; existing owner and staff still log in.
+3. Old access token hook disabled (step 6).
+4. Turnstile secret in Supabase (step 5.3).
+5. Allow new users to sign up (step 7).
+6. Smoke test: sign up with a new address → email arrives → link → Buat profil bisnis → dashboard; existing owner and staff still log in.
