@@ -22,6 +22,19 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
   - Tipe `dropshipper` belum tersedia pada MVP.
 - **Traceability:** FR1.1, AC1.1
 
+### US-069 — Mendaftar sendiri sebagai owner
+
+**Sebagai** pemilik UMKM, **saya ingin** membuat akun sendiri dari halaman masuk owner dan memverifikasinya lewat email, **sehingga** saya bisa mulai memakai Thinker tanpa menunggu undangan.
+
+- **Fase/Prioritas:** MVP / P0
+- **Acceptance criteria:**
+  - Halaman masuk owner punya link "Belum punya akun? Daftar". Form Daftar berisi nama, email, nomor HP, password, dan ulangi password, plus CAPTCHA.
+  - Setelah Daftar, tampil "Cek email kamu" dengan alamat email dan tombol Kirim ulang (aktif lagi setelah 60 detik). Akun belum bisa masuk sebelum link verifikasi dibuka.
+  - Membuka link verifikasi langsung masuk ke "Buat profil bisnis"; setelah disimpan, pendaftar menjadi owner bisnis itu. Nama dan nomor HP tersimpan (nomor HP terenkripsi).
+  - Data tidak valid ditandai per kolom; email yang sudah terdaftar tetap menampilkan "Cek email kamu" tanpa membocorkan bahwa akun itu ada; link kedaluwarsa menawarkan kirim ulang.
+  - Area staf (`/admin`) tidak punya Daftar; undangan owner dari platform admin tetap berjalan sebagai jalur kedua.
+- **Traceability:** FR1.7, AC1.8–AC1.11 · wireframe O1a, O1b
+
 ### US-002 — Mengelola banyak outlet
 
 **Sebagai** pemilik bisnis, **saya ingin** menambahkan dan mengonfigurasi beberapa outlet, **sehingga** setiap cabang dapat beroperasi dengan pengaturan lokalnya sendiri.
