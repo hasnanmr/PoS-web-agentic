@@ -13,7 +13,10 @@ Every list/action response for an order includes **`allowed_actions`**, computed
 | Purpose | Method & path | Notes |
 |---|---|---|
 | Current user, role, assigned outlets, outlet switcher | `GET /me` ✅ implemented | `{user, role: owner\|staff\|owner_pending, onboarding_required, tenant, outlets:[{id,name,timezone,order_prefix,payment_mode}]}`. Drives the sidebar (Owner vs Staff) and "Outlet: … ▾". `owner_pending` (invited owner without a business) → show O1 "Buat profil bisnis". |
-| Login | Supabase Auth (not our API) | O1 errors: deactivated → `account_inactive`; never invited → `account_not_invited` (both from `GET /me` after the Supabase login: the backend looks up the user in the on-prem database, ADR 0002; public sign-up disabled). Owners are invited by the platform admin CLI (`app.cli invite-owner`), staff by the owner (O4). |
+| Login | Supabase Auth (not our API) | O1 errors: deactivated → `account_inactive`; never invited → `account_not_invited` (both from `GET /me` after the Supabase login: the backend looks up the user in the on-prem database, ADR 0002). Login and Lupa password send a Turnstile `captchaToken` (planned, T-155). Owners sign up themselves (O1a) or are invited by the platform admin CLI (`app.cli invite-owner`); staff are invited by the owner (O4). After T-154 `account_not_invited` is only possible for a staff-area login. |
+| O1a Daftar owner | Supabase Auth `signUp` (not our API), planned T-155 | `email, password, options:{captchaToken, emailRedirectTo: ADMIN_APP_URL, data:{display_name, phone}}`. Phone: Indonesian mobile, normalised to `+62…` in the browser and again by the backend. Supabase sends the verification email; no session until it is opened. |
+| O1b Cek email · Kirim ulang | Supabase Auth `resend({type: 'signup', email})` | Button enabled again after 60 s. Expired/used link → `error_code=otp_expired` in the redirect URL → "Link sudah tidak berlaku" + Kirim ulang. |
+| Verified owner without a business | `GET /me` (planned change, T-154) | `role: owner_pending, onboarding_required: true` for any verified account with no `app.users` row (no owner invitation needed any more). |
 
 ## Owner screens
 
@@ -21,7 +24,7 @@ Every list/action response for an order includes **`allowed_actions`**, computed
 
 | Action | Endpoint | Fields (as on screen) |
 |---|---|---|
-| Create business + first outlet + sample menu | `POST /owner/onboarding` ✅ implemented (sample menu: T-024, Wave 2) | `business:{name, type: cafe\|restaurant}`, `outlet:{name, timezone (default Asia/Jakarta), address, whatsapp_phone}`. Dropshipper shown disabled ("Segera, Phase 3"), so not accepted. Seeds the sample menu (FR2.12). |
+| Create business + first outlet + sample menu | `POST /owner/onboarding` ✅ implemented (sample menu: T-024, Wave 2) | `business:{name, type: cafe\|restaurant}`, `outlet:{name, timezone (default Asia/Jakarta), address, whatsapp_phone}`. Dropshipper shown disabled ("Segera, Phase 3"), so not accepted. Seeds the sample menu (FR2.12). Planned T-154: also saves the owner's `display_name` and `phone` (encrypted) from the sign-up metadata, prefilled in the form, then clears them from Supabase user metadata. |
 
 ### O2 · Dashboard — tab Ringkasan + keramaian (T-071, T-123, T-124)
 
