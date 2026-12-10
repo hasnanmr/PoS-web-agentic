@@ -38,10 +38,10 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | O6c Resep & Bahan — tab Harga bahan (owner; per outlet: stok, harga pokok rata-rata per kg/L/pcs, sumber harga terakhir, "Belum ada harga", ✎ Ubah / isi harga kapan saja, "Simpan harga") | US-069 | T-156 |
 | O7 Rekomendasi (owner's picks & tags) | US-028, US-029 | T-073, T-074 |
 | O8 Meja & Aturan Reservasi (+ table QR: unduh / ganti token; link outlet & QR from page 07; the "tujuan QR" choice is removed) | US-013, US-022, US-063 | T-054, T-057, T-136, T-147 |
-| O9 Laporan Keuangan — tab Cashflow (tabs Cashflow · Laba Rugi · Nilai Stok · Margin Menu; strip "Di luar kas keluar": hutang supplier + uang muka PO per hari ini; pengeluaran Per outlet / Per kategori; Catat pengeluaran dengan Kategori* + Dibayar dari) | US-030, US-031, US-032, US-070, US-071 | T-041, T-042, T-043, T-157, T-158 |
+| O9 Laporan Keuangan — tab Cashflow (tabs Cashflow · Laba Rugi · Nilai Stok · Margin Menu; strip "Di luar kas keluar": hutang supplier + uang muka PO per hari ini; pengeluaran Per outlet / Per kategori; Catat pengeluaran dengan Kategori* + Dibayar dari; ↓ Unduh ▾ CSV/PDF) | US-030, US-031, US-032, US-070, US-071, US-076 | T-041, T-042, T-043, T-157, T-158, T-163 |
 | O9c Kategori pengeluaran (dialog dari O9b; 9 bawaan + Setor PB1 sistem + buatan owner; tambah, ganti nama, nonaktifkan, tanpa hapus) | US-070 | T-157 |
-| O9b Pengeluaran (menu sidebar: pembayaran PO supplier — PO dibuka staf di S12, dibayar owner — disorot + pengeluaran langsung; KPI, per supplier, riwayat dengan chip sumber, Catat pengeluaran; filter Kategori, kartu per kategori, Kategori* + Dibayar dari di form, ⚙ Kategori → O9c) | US-031, US-057, US-058, US-070 | T-042, T-130, T-157 |
-| O10 Laporan Cash Count | US-018 | T-040, T-102 |
+| O9b Pengeluaran (menu sidebar: pembayaran PO supplier — PO dibuka staf di S12, dibayar owner — disorot + pengeluaran langsung; KPI, per supplier, riwayat dengan chip sumber, Catat pengeluaran; filter Kategori, kartu per kategori, Kategori* + Dibayar dari di form, ⚙ Kategori → O9c; ↓ Unduh CSV) | US-031, US-057, US-058, US-070, US-076 | T-042, T-130, T-157, T-163 |
+| O10 Laporan Cash Count (↓ Unduh CSV) | US-018, US-076 | T-040, T-102, T-163 |
 | O11 Audit Log | US-004, US-016, US-021 | T-031, T-101 |
 | O12 WhatsApp Setup & Template | US-002, US-008, US-015, US-036 | T-045, T-051, T-084, T-100 |
 | O13 Dead-letter & Antrean Pesan | US-036, US-037, US-050 | T-081, T-112 |
@@ -49,8 +49,8 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | O15 Dashboard — tab PO & Supplier: Daftar PO (chip status, filter outlet + bulan milik tab), detail PO dengan alur, riwayat, sisa hutang, Daftar supplier, + Buka PO | US-031, US-057, US-058, US-059, US-060, US-061 | T-125, T-126, T-127, T-128, T-130 |
 | O15 Daftar supplier (dialog from the PO & Supplier tab header; owner only: list, add, edit, deactivate, no delete) | US-057 | T-126, T-130 |
 | O16 Buka PO (owner dari Dashboard › PO & Supplier; staf memakai S12 dengan form yang sama; skema bayar mundur / bayar di muka, item bahan atau teks bebas) | US-057 | T-126, T-130 |
-| O18 Laporan Keuangan — tab Laba Rugi (KPI pendapatan, laba kotor, biaya, laba bersih; laporan laba rugi dengan chip Sementara/Final; kartu Posisi usaha per hari ini; Dibanding bulan lalu) | US-075, US-071 | T-162, T-158 |
-| O19 Laporan Keuangan — tab Nilai Stok (nilai hari ini / akhir bulan / per outlet, waste & selisih stok Rp per bahan · outlet · staf, mutasi nilai stok, Tutup buku dengan ceklis + riwayat) | US-072, US-073 | T-159, T-160 |
+| O18 Laporan Keuangan — tab Laba Rugi (KPI pendapatan, laba kotor, biaya, laba bersih; laporan laba rugi dengan chip Sementara/Final; kartu Posisi usaha per hari ini; Dibanding bulan lalu; menu ↓ Unduh CSV/PDF terbuka) | US-075, US-071, US-076 | T-162, T-158, T-163 |
+| O19 Laporan Keuangan — tab Nilai Stok (nilai hari ini / akhir bulan / per outlet, waste & selisih stok Rp per bahan · outlet · staf, mutasi nilai stok, Tutup buku dengan ceklis + riwayat; ↓ Unduh CSV/PDF) | US-072, US-073, US-076 | T-159, T-160, T-163 |
 | O20 Laporan Keuangan — tab Margin Menu (per outlet: harga, HPP per porsi, margin, food cost %, terjual, laba kotor; add-on per baris; HPP belum lengkap; target food cost; food cost per bulan; rincian resep) | US-074 | T-161 |
 | O17 Dashboard — tab PO & Supplier, kartu di atas O15: Ringkasan PO (bulan), Pembayaran supplier (hutang per hari ini, termasuk angka KPI lama O15), PO ada selisih (tutup dengan catatan, owner saja) + dialog Catat pembayaran | US-058, US-059, US-061 | T-128, T-130 |
 
@@ -258,6 +258,7 @@ Every MVP story has at least one screen, except the backend-only stories marked 
 | US-073 | O19, S7, S7c |
 | US-074 | O20, O2 |
 | US-075 | O18 |
+| US-076 | O9, O9b, O10, O18, O19 |
 | US-044, US-045 (Phase 2) | Not drawn yet |
 | US-046–US-048 (Phase 3) | Not drawn yet |
 
@@ -298,6 +299,7 @@ Tasks that build a screen or a WhatsApp flow, and where to find them.
 | T-160 Waste and stock differences in rupiah | O19, S7, S7c |
 | T-161 HPP, margin per menu, food cost | O20, O2 |
 | T-162 Laporan Laba Rugi | O18 |
+| T-163 Download financial reports (CSV/PDF) | O9, O9b, O10, O18, O19 |
 | T-057 Tables and reservation rules | O8 |
 | T-062, T-063, T-064 Staff reservation board, walk-ins, no-show hold (Wave 6) | S6, M4 |
 | T-070 Reservation/table view and cashier shift | S6, S8, M4 |

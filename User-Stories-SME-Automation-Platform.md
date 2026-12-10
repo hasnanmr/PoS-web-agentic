@@ -645,6 +645,19 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
   - Staf tidak bisa membuka laporan ini, termasuk lewat API.
 - **Traceability:** FR3.15, FR3.17, FR3.18, AC3.18, AC3.20, AC3.21 · wireframe O18
 
+### US-076 — Mengunduh laporan keuangan
+
+**Sebagai** owner, **saya ingin** mengunduh laporan bulanan, **sehingga** bisa saya kirim ke akuntan, bank, atau untuk pajak.
+
+- **Fase/Prioritas:** MVP / P1
+- **Acceptance criteria:**
+  - Tombol **Unduh** di Cashflow, Laba Rugi, dan Nilai Stok (CSV atau PDF) serta di Pengeluaran dan Cash Count (CSV), mengikuti filter outlet dan periode di layar.
+  - CSV: judul kolom Bahasa Indonesia, rupiah angka bulat, tanggal zona outlet; angkanya sama dengan layar.
+  - PDF A4: nama usaha, outlet, periode, status Sementara/Final, waktu unduh dan pengunduh.
+  - Laporan bulan yang belum ditutup bertanda Sementara di file.
+  - Staf tidak bisa mengunduh, termasuk lewat URL langsung.
+- **Traceability:** FR3.19, AC3.22 · wireframe O9, O9b, O10, O18, O19
+
 ### US-033 — Menggunakan dashboard admin sesuai peran
 
 **Sebagai** owner atau staf, **saya ingin** menggunakan web app yang menampilkan fungsi sesuai peran dan outlet, **sehingga** pekerjaan saya cepat dan data tetap terbatas.
@@ -991,7 +1004,7 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
 |---|---|
 | FR1 Business, outlet, staff | US-001–US-004 |
 | FR2 Order intake (web chat, link outlet, QR meja) | US-008–US-015, US-034, US-042, US-062, US-063 |
-| FR3 Cashflow and owner finance | US-030–US-032, US-045, US-057–US-061, US-070–US-075 |
+| FR3 Cashflow and owner finance | US-030–US-032, US-045, US-057–US-061, US-070–US-076 |
 | FR4 Menu, stock, inventory | US-005–US-008, US-014, US-021, US-045, US-060, US-069, US-072–US-074 |
 | FR5 Staff attendance (MVP) and scheduling (Phase 3) | US-046, US-053–US-055 |
 | FR6 Web chat | US-009, US-015, US-023, US-025, US-036–US-037, US-042–US-045, US-052, US-066 |

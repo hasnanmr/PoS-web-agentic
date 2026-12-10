@@ -257,6 +257,18 @@ One call for the three cards, with the tab's own filters (not O2's `period`/`hou
 
 Supplier debt and goods paid for but not received on the O9 cashflow report (FR3.11) are now drawn (O9 strip "Di luar kas keluar", PRD v0.28) and planned in T-158 (see O9). PO payments already count in O9 cash out and the expense lists as `expense` entries described `PO-A-0012 · <supplier>`.
 
+### Unduh laporan — O9, O9b, O10, O18, O19 (T-163, planned, PRD v0.28 FR3.19, issue #135)
+
+Owner only (staff → `403`). Same query, defaults, validation and limits as the screen's own endpoint; the figures come from the same function, so the file always equals the screen. CSV: `text/csv` UTF-8 with BOM, Bahasa Indonesia headers, rupiah as whole numbers without separators, dates `YYYY-MM-DD` outlet-local, text cells starting with `= + - @` prefixed with `'` (shared writer with the S7 stock movement export), at most 50,000 rows (`validation_failed` `details:{field: range, max_rows}`). PDF: `application/pdf`, A4, header with business, outlet(s), period, status Sementara/Final, downloaded at (outlet zone) and by. `Content-Disposition: attachment; filename="<laporan>-<YYYY-MM or from_to>-<outlet slug|semua-outlet>.<ext>"`. Audit `report.export` with the report and filters.
+
+| Screen · button | Endpoint | Formats / rows |
+|---|---|---|
+| O9 · ↓ Unduh ▾ | `GET /owner/reports/cashflow/export?format=csv\|pdf&outlet_id=&granularity=&from=&to=` | CSV: one row per bucket (`tanggal, kas_masuk, kas_keluar`) then the breakdown lines; PDF: totals, breakdown, Di luar kas keluar, expenses per outlet/category. |
+| O18 · ↓ Unduh ▾ | `GET /owner/reports/profit-loss/export?format=csv\|pdf&outlet_id=&from=&to=` | One row per statement line (`bagian, baris, jumlah, periode_sebelumnya`), status in the first rows / PDF header. Posisi usaha only in the PDF (it is as of today). |
+| O19 · ↓ Unduh ▾ | `GET /owner/reports/stock-value/export?format=csv\|pdf&outlet_id=&month=` | CSV: one row per outlet × item at month end (`outlet, bahan, jumlah, satuan, harga_pokok, nilai`; today for the current month) ; PDF: value movement summary, per outlet, waste & selisih. |
+| O9b · ↓ Unduh CSV | `GET /owner/expenses/export?format=csv&outlet_id=&from=&to=&source=&category_id=` | One row per expense (`tanggal, outlet, sumber, kategori, keterangan, po, supplier, dibayar_dari, nominal, dicatat_oleh, direversal`). |
+| O10 · ↓ Unduh CSV | `GET /owner/reports/cash-count/export?format=csv&outlet_id=&drawer_id=&from=&to=` | One row per closed shift (columns as the table). |
+
 ### O18 · Laporan Keuangan — tab Laba Rugi + Posisi usaha (T-162, T-158, planned, PRD v0.28)
 
 | Card | Endpoint | Fields |
