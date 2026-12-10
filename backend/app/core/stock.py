@@ -18,6 +18,7 @@ from uuid import UUID
 from psycopg import AsyncConnection, errors
 from psycopg.rows import dict_row
 
+from app.core import stock_cost
 from app.core.actor import ActorContext
 from app.core.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.localtime import local_day_bounds
@@ -179,20 +180,29 @@ async def record_movement(
     stock_item_id: UUID,
     quantity: Decimal,
     note: str | None = None,
+    unit_price: Decimal | None = None,
+    price_unit: str | None = None,
 ) -> int:
-    """Staff/owner movement from S7. Restock and waste take a positive amount; adjustment is
-    signed. Stock can never go below zero (the DB check rejects it)."""
+    """Staff/owner movement from S7 / M5c. Restock and waste take a positive amount; adjustment
+    is signed. Stock can never go below zero (the DB check rejects it). A restock needs the
+    purchase price per ``price_unit`` (FR4.16); the trigger moves the average cost."""
     if quantity == 0:
         raise ValidationFailedError("quantity must not be zero", {"field": "quantity"})
     if type in ("restock", "waste") and quantity < 0:
         raise ValidationFailedError("enter a positive amount", {"field": "quantity"})
     signed = -quantity if type == "waste" else quantity
     cur = await conn.execute(
-        "select kind::text from app.stock_items where id = %s and is_active", (stock_item_id,)
+        "select kind::text, unit::text from app.stock_items where id = %s and is_active",
+        (stock_item_id,),
     )
     row = await cur.fetchone()
     if row is None:
         raise NotFoundError("stock item")
+    cost: Decimal | None = None
+    if type != "restock" and unit_price is not None:
+        raise ValidationFailedError(
+            "only a restock takes a price", {"field": "unit_price", "reason": "not_allowed"}
+        )
     if row[0] == "prep" and signed > 0:
         # FR4.14: a prep item only goes up through a production, which uses its raw items.
         raise ConflictError(
@@ -200,13 +210,21 @@ async def record_movement(
             "a prep item's stock only goes up through a production",
             {"stock_item_id": str(stock_item_id)},
         )
+    if type == "restock":
+        if unit_price is None:
+            raise ValidationFailedError(
+                "enter the purchase price", {"field": "unit_price", "reason": "required"}
+            )
+        price = stock_cost.parse_price(unit_price, field="unit_price")
+        cost = stock_cost.unit_cost(price, price_unit or "", row[1], field="price_unit")
     try:
         async with conn.transaction():
             cur = await conn.execute(
                 """
                 insert into app.stock_movements
-                  (tenant_id, outlet_id, stock_item_id, type, quantity, note, actor_type, actor_id)
-                values (%s, %s, %s, %s, %s, %s, %s, %s) returning id
+                  (tenant_id, outlet_id, stock_item_id, type, quantity, note, actor_type, actor_id,
+                   unit_cost, purchase_price, purchase_price_unit)
+                values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id
                 """,
                 (
                     ctx.tenant_id,
@@ -217,6 +235,9 @@ async def record_movement(
                     note,
                     ctx.actor_type.value,
                     ctx.actor_id,
+                    cost,
+                    unit_price if cost is not None else None,
+                    price_unit if cost is not None else None,
                 ),
             )
             row = await cur.fetchone()
@@ -262,7 +283,8 @@ async def movement_history(
         """
         select m.id, m.created_at as at, m.type::text as type, m.quantity, si.unit::text as unit,
                si.display_unit, si.name as stock_item, o.order_no, ou.order_prefix, m.note,
-               m.actor_type::text as actor_type, u.display_name as actor_name
+               m.actor_type::text as actor_type, u.display_name as actor_name,
+               m.purchase_price, m.purchase_price_unit
         from app.stock_movements m
         join app.stock_items si on si.id = m.stock_item_id
         join app.outlets ou on ou.id = m.outlet_id
@@ -295,6 +317,9 @@ async def movement_history(
         order_no = r.pop("order_no")
         r["order_no"] = f"#{prefix}-{order_no}" if order_no is not None else None
         r["actor"] = r.pop("actor_name") or r["actor_type"]
+        price, price_unit = r.pop("purchase_price"), r.pop("purchase_price_unit")
+        # Only the price typed on a manual restock; the average cost stays owner-only (O6c).
+        r["purchase_price"] = {"price": price, "unit": price_unit} if price is not None else None
         out.append(r)
     return out, next_cursor
 

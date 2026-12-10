@@ -164,6 +164,16 @@ export function errorMessage(error: unknown): string {
       const shown = typeof error.details.display_unit === 'string' ? error.details.display_unit : null
       return `Stok ${error.details.stock_item.toLowerCase()} tidak cukup (butuh ${formatQty(error.details.needed, unit, shown)}, ada ${formatQty(String(error.details.on_hand ?? '0'), unit, shown)})`
     }
+    // T-156: restock purchase price (S7 / M5c) and O6c Harga bahan.
+    if (error.code === 'validation_failed' && (error.details.reason === 'required' || error.details.reason === 'price_required')) {
+      return 'Isi harga beli dulu, ya.'
+    }
+    if (error.code === 'validation_failed' && error.details.reason === 'too_many_decimals') {
+      return 'Harga maksimal 2 angka di belakang koma.'
+    }
+    if (error.code === 'validation_failed' && error.details.reason === 'unit_mismatch') {
+      return 'Satuan harga tidak cocok dengan bahan ini.'
+    }
     if (error.code === 'validation_failed' && error.details.reason === 'prep_ingredient_not_raw') {
       return 'Hanya bahan baku yang bisa dipilih untuk resep bahan setengah jadi (satu level).'
     }

@@ -375,7 +375,13 @@ def test_stock_view_movements_and_sold_out_recovery(client, ctx) -> None:
     client.post(
         f"{base}/stock-movements",
         headers=ctx["staff"],
-        json={"type": "restock", "stock_item_id": matcha["stock_item_id"], "quantity": "150"},
+        json={
+            "type": "restock",
+            "stock_item_id": matcha["stock_item_id"],
+            "quantity": "150",
+            "unit_price": "400000",
+            "price_unit": "kg",
+        },
     )
     matcha = _stock(client, ctx, "Bubuk matcha")
     assert matcha["status"] == "low"
@@ -405,7 +411,13 @@ def test_movement_history_filters_and_owner_csv_export(client, ctx) -> None:
     base = f"/api/v1/ops/outlets/{ctx['outlet']}"
     gula = _stock(client, ctx, "Gula aren cair")
     for body in (
-        {"type": "restock", "quantity": "1000", "note": "=HYPERLINK(1)"},
+        {
+            "type": "restock",
+            "quantity": "1000",
+            "note": "=HYPERLINK(1)",
+            "unit_price": "30000",
+            "price_unit": "L",
+        },
         {"type": "waste", "quantity": "50", "note": "tumpah"},
     ):
         res = client.post(

@@ -4,8 +4,8 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { fakeApi, fakeSession } from '../test/fakes'
 import { WithSession } from '../test/session'
-import type { ProductDetail, ProductRow, StockResponse } from '../lib/types'
-import { formatQty, plainQuantity } from '../lib/format'
+import type { ProductDetail, ProductRow, StockCostsResponse, StockResponse } from '../lib/types'
+import { formatPrice, formatQty, parsePrice, plainQuantity } from '../lib/format'
 import MenuPage from './MenuPage'
 import RecipesPage from './RecipesPage'
 import StockPage from './StockPage'
@@ -100,9 +100,90 @@ describe('S7 Stok', () => {
 
     await userEvent.selectOptions(screen.getByLabelText('Bahan'), 'kopi')
     await userEvent.type(screen.getByLabelText('Jumlah & satuan'), '2')
+    // T-156: a restock needs the purchase price (S7 / M5c).
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan movement' }))
+    expect(await screen.findByText('Isi harga beli dulu, ya.')).toBeInTheDocument()
+    expect(api.calls.some(([m]) => m === 'POST')).toBe(false)
+    await userEvent.type(screen.getByLabelText('Harga beli per kg *'), '150.000')
+    expect(screen.getByText('· Total Rp 300.000')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Simpan movement' }))
     await waitFor(() => expect(api.calls).toContainEqual(['POST', '/ops/outlets/o-dago/stock-movements', {
-      type: 'restock', stock_item_id: 'kopi', quantity: '2000', note: null }]))
+      type: 'restock', stock_item_id: 'kopi', quantity: '2000', note: null, unit_price: '150000', price_unit: 'kg' }]))
+  })
+
+  it('asks no price for waste and shows the restock price in the riwayat (T-156)', async () => {
+    const api = fakeApi({
+      'GET /ops/outlets/o-dago/stock': STOCK,
+      'GET /ops/outlets/o-dago/stock-movements?limit=20': { items: [{ id: 1, at: '2026-12-10T01:10:00Z', type: 'restock',
+        quantity: '2000', unit: 'g', display_unit: 'kg', stock_item: 'Kopi', order_no: null, note: null, actor_type: 'user',
+        actor: 'Rina', purchase_price: { price: '150000.00', unit: 'kg' } }], next_cursor: null },
+    })
+    render(<WithSession session={fakeSession('staff', { api })}><StockPage /></WithSession>)
+    expect(await screen.findByText(/@ Rp 150\.000\/kg/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Waste' }))
+    expect(screen.queryByLabelText(/Harga beli/)).not.toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Bahan'), 'matcha')
+    await userEvent.type(screen.getByLabelText('Jumlah & satuan'), '10')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan movement' }))
+    await waitFor(() => expect(api.calls).toContainEqual(['POST', '/ops/outlets/o-dago/stock-movements', {
+      type: 'waste', stock_item_id: 'matcha', quantity: '10', note: null }]))
+  })
+})
+
+describe('parsePrice', () => {
+  it('reads id-ID prices with optional decimals (max 2)', () => {
+    expect(parsePrice('150.000')).toBe('150000')
+    expect(parsePrice('18500')).toBe('18500')
+    expect(parsePrice('1.450,50')).toBe('1450.50')
+    expect(parsePrice('Rp 2,5')).toBe('2.5')
+    expect(parsePrice('1,234')).toBeNull()
+    expect(parsePrice('0')).toBeNull()
+    expect(parsePrice('')).toBeNull()
+    expect(formatPrice('1450.5')).toBe('Rp 1.450,5')
+  })
+})
+
+describe('O6c Harga bahan', () => {
+  const COSTS: StockCostsResponse = {
+    missing_with_stock_count: 1,
+    missing_count: 1,
+    items: [
+      { stock_item_id: 'kopi', name: 'Biji kopi house blend', kind: 'raw', unit: 'g', display_unit: 'kg', on_hand: '2400.000',
+        avg_unit_cost: '150.00', cost_per_display_unit: 150000, price_unit: 'kg',
+        cost_source: { type: 'purchase_order', purchase_order_number: 'PO-A-0001', at: '2026-12-08T03:00:00Z', actor: { name: 'Rina', role: 'staff' } } },
+      { stock_item_id: 'matcha', name: 'Bubuk matcha', kind: 'raw', unit: 'g', display_unit: 'g', on_hand: '180.000',
+        avg_unit_cost: null, cost_per_display_unit: null, price_unit: 'kg', cost_source: null },
+    ],
+  }
+
+  it('shows costs, warns about stock without a price, and sets costs any time', async () => {
+    const api = fakeApi({
+      'GET /owner/stock-items': [],
+      'GET /owner/products': ROWS,
+      'GET /owner/outlets/o-dago/stock-costs': COSTS,
+      'POST /owner/outlets/o-dago/stock-costs': COSTS,
+    })
+    render(<WithSession session={fakeSession('owner', { api })}><RecipesPage /></WithSession>)
+    await userEvent.click(await screen.findByRole('tab', { name: 'Harga bahan' }))
+    expect(await screen.findByText(/1 bahan masih ada stoknya tapi belum ada harga/)).toBeInTheDocument()
+    expect(screen.getByText(/PO-A-0001 · 8 Des · Rina/)).toBeInTheDocument()
+    expect(screen.getByText('● Belum ada harga')).toBeInTheDocument()
+
+    await userEvent.type(screen.getByLabelText('Harga Bubuk matcha'), '400.000')
+    await userEvent.click(screen.getByRole('button', { name: '✎ Ubah' }))
+    await userEvent.type(screen.getByLabelText('Harga Biji kopi house blend'), '1.450,505')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan harga' }))
+    expect(await screen.findByText(/Tulis harga lebih dari 0/)).toBeInTheDocument()
+    expect(api.calls.some(([m]) => m === 'POST')).toBe(false)
+
+    await userEvent.clear(screen.getByLabelText('Harga Biji kopi house blend'))
+    await userEvent.type(screen.getByLabelText('Harga Biji kopi house blend'), '160.000')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan harga' }))
+    await waitFor(() => expect(api.calls).toContainEqual(['POST', '/owner/outlets/o-dago/stock-costs', { lines: [
+      { stock_item_id: 'matcha', price: '400000', unit: 'kg' },
+      { stock_item_id: 'kopi', price: '160000', unit: 'kg' },
+    ] }]))
+    expect(await screen.findByText('Harga disimpan untuk 2 bahan.')).toBeInTheDocument()
   })
 })
 

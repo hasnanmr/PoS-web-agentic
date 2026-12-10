@@ -28,7 +28,7 @@ from uuid import UUID
 from psycopg import AsyncConnection, errors
 from psycopg.rows import dict_row
 
-from app.core import ledger, shifts
+from app.core import ledger, shifts, stock_cost
 from app.core.actor import ActorContext
 from app.core.audit import record_audit
 from app.core.errors import ConflictError, NotFoundError, ValidationFailedError
@@ -47,11 +47,7 @@ Viewer = Literal["owner", "staff"]
 MAX_LINES = 50
 MAX_AMOUNT = 1_000_000_000
 # Base units per display unit for stock lines; free-text lines take any short unit.
-UNIT_FACTOR: dict[str, dict[str, int]] = {
-    "g": {"g": 1, "kg": 1000},
-    "ml": {"ml": 1, "L": 1000},
-    "pcs": {"pcs": 1},
-}
+UNIT_FACTOR = stock_cost.UNIT_FACTOR
 
 
 def po_label(prefix: str, po_no: int) -> str:
@@ -754,8 +750,8 @@ async def receive(
             cur = await conn.execute(
                 """
                 insert into app.stock_movements (tenant_id, outlet_id, stock_item_id, type,
-                  quantity, note, purchase_order_id, actor_type, actor_id)
-                values (%s, %s, %s, 'restock', %s, %s, %s, %s, %s) returning id
+                  quantity, note, purchase_order_id, actor_type, actor_id, unit_cost)
+                values (%s, %s, %s, 'restock', %s, %s, %s, %s, %s, %s) returning id
                 """,
                 (
                     ctx.tenant_id,
@@ -766,6 +762,8 @@ async def receive(
                     po_id,
                     ctx.actor_type.value,
                     ctx.actor_id,
+                    # FR4.15: the PO line's price per base unit moves the average cost.
+                    stock_cost.round_cost(Decimal(line["unit_price"]) / line["base_factor"]),
                 ),
             )
             movement_id = (await cur.fetchone())[0]  # type: ignore[index]

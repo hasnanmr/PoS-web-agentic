@@ -1,5 +1,5 @@
 """Stock for owner and staff — wireframe S7 / M5 "Stok & Pergerakan" (T-020, T-022, T-069),
-S7b / M5b "Catat produksi" bahan setengah jadi (T-150).
+S7b / M5b "Catat produksi" bahan setengah jadi (T-150), S7 / M5c restock purchase price (T-156).
 
 Stock cannot be edited directly; it changes only through append-only movements.
 """
@@ -23,6 +23,7 @@ from app.core import idempotency, outlets, prep_items, stock
 router = APIRouter(prefix="/api/v1/ops", tags=["ops: stock"])
 
 Unit = Literal["g", "ml", "pcs"]
+PriceUnit = Literal["g", "kg", "ml", "L", "pcs"]
 
 
 class AffectedProduct(BaseModel):
@@ -63,6 +64,19 @@ class MovementCreate(BaseModel):
         max_digits=14, decimal_places=3, description="Base unit; signed for adjustment"
     )
     note: str | None = Field(default=None, max_length=200)
+    unit_price: Decimal | None = Field(
+        default=None,
+        description="Restock only, required there (FR4.16): purchase price per price_unit,"
+        " rupiah > 0, at most 2 decimals",
+    )
+    price_unit: PriceUnit | None = Field(
+        default=None, description="Unit of unit_price; must match the item's base unit"
+    )
+
+
+class PurchasePrice(BaseModel):
+    price: Decimal
+    unit: PriceUnit
 
 
 class MovementRow(BaseModel):
@@ -79,6 +93,9 @@ class MovementRow(BaseModel):
     note: str | None
     actor_type: str
     actor: str
+    purchase_price: PurchasePrice | None = Field(
+        default=None, description="Price typed on a manual restock ('@ Rp 150.000/kg')"
+    )
 
 
 class MovementPage(BaseModel):
@@ -150,6 +167,8 @@ async def create_movement(
             stock_item_id=body.stock_item_id,
             quantity=body.quantity,
             note=(body.note or "").strip() or None,
+            unit_price=body.unit_price,
+            price_unit=body.price_unit,
         )
         view = await stock.stock_view(conn, outlet_id)
     return StockResponse(**view)

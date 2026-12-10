@@ -58,9 +58,11 @@ select pg_temp.expect_error(
   'non-Indonesian outlet time zone');
 
 -- Stock -------------------------------------------------------------------
-insert into app.stock_movements (tenant_id, outlet_id, stock_item_id, type, quantity, actor_type, actor_id)
+insert into app.stock_movements (tenant_id, outlet_id, stock_item_id, type, quantity, actor_type, actor_id,
+                                 purchase_price, purchase_price_unit, unit_cost)
 values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1',
-        '00000000-0000-0000-0000-0000000000d1', 'restock', 1000, 'user', '00000000-0000-0000-0000-0000000000f1');
+        '00000000-0000-0000-0000-0000000000d1', 'restock', 1000, 'user', '00000000-0000-0000-0000-0000000000f1',
+        150000, 'kg', 150);
 select pg_temp.check(
   (select on_hand = 1000 from app.outlet_stock where stock_item_id = '00000000-0000-0000-0000-0000000000d1'),
   'restock movement updates on_hand');
@@ -73,6 +75,47 @@ select pg_temp.expect_error(
   $$update app.stock_movements set quantity = 5$$, 'editing a stock movement (AC4.2)');
 select pg_temp.expect_error(
   $$delete from app.stock_movements$$, 'deleting a stock movement (AC4.2)');
+
+-- Stock cost (T-156, FR4.15–FR4.17) ----------------------------------------
+select pg_temp.check(
+  (select avg_unit_cost = 150 from app.outlet_stock where stock_item_id = '00000000-0000-0000-0000-0000000000d1'),
+  'first priced restock sets the cost');
+select pg_temp.expect_error(
+  $$insert into app.stock_movements (tenant_id, outlet_id, stock_item_id, type, quantity, actor_type, actor_id)
+    values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1',
+            '00000000-0000-0000-0000-0000000000d1', 'restock', 10, 'user', '00000000-0000-0000-0000-0000000000f1')$$,
+  'manual restock without a purchase price (FR4.16)');
+insert into app.stock_movements (tenant_id, outlet_id, stock_item_id, type, quantity, actor_type, actor_id,
+                                 purchase_price, purchase_price_unit, unit_cost)
+values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1',
+        '00000000-0000-0000-0000-0000000000d1', 'restock', 1000, 'user', '00000000-0000-0000-0000-0000000000f1',
+        170000, 'kg', 170);
+select pg_temp.check(
+  (select avg_unit_cost = 160 from app.outlet_stock where stock_item_id = '00000000-0000-0000-0000-0000000000d1'),
+  'second restock moves the average: (1000 x 150 + 1000 x 170) / 2000 = 160');
+insert into app.stock_movements (tenant_id, outlet_id, stock_item_id, type, quantity, actor_type)
+values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1',
+        '00000000-0000-0000-0000-0000000000d1', 'waste', -1000, 'system');
+select pg_temp.check(
+  (select unit_cost = 160 from app.stock_movements where type = 'waste'
+     and stock_item_id = '00000000-0000-0000-0000-0000000000d1'),
+  'outgoing movement stores the current average');
+select pg_temp.check(
+  (select avg_unit_cost = 160 and on_hand = 1000 from app.outlet_stock
+    where stock_item_id = '00000000-0000-0000-0000-0000000000d1'),
+  'outgoing movement leaves the average unchanged');
+insert into app.stock_cost_changes (tenant_id, outlet_id, stock_item_id, new_unit_cost, price, price_unit, actor_type)
+values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1',
+        '00000000-0000-0000-0000-0000000000d1', 175.5, 175500, 'kg', 'system');
+select pg_temp.check(
+  (select avg_unit_cost = 175.5 and cost_movement_id is null and cost_change_id is not null
+     from app.outlet_stock where stock_item_id = '00000000-0000-0000-0000-0000000000d1'),
+  'a cost set by hand replaces the average');
+select pg_temp.check(
+  (select old_unit_cost = 160 and on_hand_at_change = 1000 from app.stock_cost_changes),
+  'the cost change records the old cost and the stock at that time');
+select pg_temp.expect_error(
+  $$update app.stock_cost_changes set new_unit_cost = 1$$, 'editing a cost change');
 
 -- Add-on limit ------------------------------------------------------------
 insert into app.products (id, tenant_id, name) values

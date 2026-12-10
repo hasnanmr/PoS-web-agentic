@@ -5,21 +5,25 @@
 // Bahan setengah jadi (O6b: GET /owner/prep-items, GET/PUT /owner/prep-items/{id}/recipe,
 // GET /owner/prep-items/{id}/production-capacity, "+ Bahan setengah jadi baru" = POST /owner/stock-items kind prep),
 // Daftar bahan (GET/POST/PATCH/DELETE /owner/stock-items; Edit nama + satuan dasar, Hapus = arsip), Threshold per outlet
-// (PUT /owner/stock-items/{id}/thresholds).
+// (PUT /owner/stock-items/{id}/thresholds),
+// Harga bahan (O6c, T-156: GET/POST /owner/outlets/{id}/stock-costs; the owner sets a cost any time).
 import { useState } from 'react'
 import { useSession } from '../app/session'
 import { errorMessage } from '../lib/api'
-import { displayFactor, formatDelta, formatQty, itemLabel, plainQuantity } from '../lib/format'
+import {
+  displayFactor, formatDay, formatDelta, formatPrice, formatQty, itemLabel, localDay, parsePrice, plainQuantity,
+} from '../lib/format'
 import type {
   AddonOption, Availability, DisplayUnit, PrepItemRow, PrepRecipe, ProductDetail, ProductRow, ProductionCapacity,
-  RecipeLine, StockItem, Unit,
+  RecipeLine, StockCostRow, StockCostsResponse, StockItem, Unit,
 } from '../lib/types'
+import { newKey } from '../lib/newKey'
 import { useLoad } from '../lib/useLoad'
 import { PageHeader } from '../layout/PageHeader'
 import { Dialog } from './po/ui'
 import { Alert, Button, Card, Field, LinkButton, Loading, Select, TextInput } from '../ui/kit'
 
-type Tab = 'recipe' | 'prep' | 'items' | 'thresholds'
+type Tab = 'recipe' | 'prep' | 'items' | 'costs' | 'thresholds'
 
 export default function RecipesPage() {
   const [tab, setTab] = useState<Tab>('recipe')
@@ -38,6 +42,7 @@ export default function RecipesPage() {
         {tabButton('recipe', 'Resep menu')}
         {tabButton('prep', 'Bahan setengah jadi')}
         {tabButton('items', 'Daftar bahan')}
+        {tabButton('costs', 'Harga bahan')}
         {tabButton('thresholds', 'Threshold per outlet')}
       </div>
       <div className="p-4 md:p-6">
@@ -45,6 +50,7 @@ export default function RecipesPage() {
         {tab === 'recipe' && <RecipeTab stockItems={stockItems.data ?? []} />}
         {tab === 'prep' && <PrepTab stockItems={stockItems.data ?? []} reloadItems={stockItems.reload} />}
         {tab === 'items' && <ItemsTab items={stockItems.data} reload={stockItems.reload} />}
+        {tab === 'costs' && <CostTab />}
         {tab === 'thresholds' && <ThresholdTab items={stockItems.data} reload={stockItems.reload} />}
       </div>
     </>
@@ -595,6 +601,163 @@ function ThresholdTab({ items, reload }: { items?: StockItem[]; reload: () => Pr
       {message && <div className="mt-3"><Alert tone={message.tone}>{message.text}</Alert></div>}
       <div className="mt-3 flex justify-end">
         <Button variant="action" onClick={save} disabled={Object.keys(values).length === 0}>Simpan threshold</Button>
+      </div>
+    </Card>
+  )
+}
+
+const SOURCE_LABEL: Record<NonNullable<StockCostRow['cost_source']>['type'], string> = {
+  purchase_order: 'PO',
+  restock: 'Restock manual',
+  production: 'Produksi',
+  owner: 'Diatur owner',
+  sale_reversal: 'Retur penjualan',
+}
+
+/** O6c — Harga bahan: cost per item at one outlet; the owner sets any cost at any time (FR4.17). */
+function CostTab() {
+  const { api, me, outlet } = useSession()
+  const [outletId, setOutletId] = useState(outlet?.id ?? me.outlets[0]?.id ?? '')
+  const [onlyMissing, setOnlyMissing] = useState(false)
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [editing, setEditing] = useState<Record<string, boolean>>({})
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string }>()
+  const [key, setKey] = useState(newKey)
+  const costs = useLoad(() => api.get<StockCostsResponse>(`/owner/outlets/${outletId}/stock-costs`), `costs-${outletId}`)
+  const tz = me.outlets.find((o) => o.id === outletId)?.timezone ?? 'Asia/Jakarta'
+  const outletName = me.outlets.find((o) => o.id === outletId)?.name ?? ''
+  const all = costs.data?.items ?? []
+  const rows = onlyMissing ? all.filter((r) => r.avg_unit_cost == null) : all
+  const changed = Object.entries(drafts).filter(([, v]) => v.trim() !== '')
+
+  function source(r: StockCostRow): string {
+    const s = r.cost_source
+    if (!s) return r.avg_unit_cost == null ? (Number(r.on_hand) > 0 ? '● Belum ada harga' : 'Belum ada harga · stok 0') : '—'
+    const label = s.type === 'purchase_order' && s.purchase_order_number ? s.purchase_order_number : SOURCE_LABEL[s.type]
+    return [label, formatDay(localDay(s.at, tz)), s.type !== 'owner' && s.actor ? s.actor.name : null].filter(Boolean).join(' · ')
+  }
+
+  async function save() {
+    const next: Record<string, string> = {}
+    const lines = []
+    for (const [id, value] of changed) {
+      const row = all.find((r) => r.stock_item_id === id)
+      const price = parsePrice(value)
+      if (!row) continue
+      if (!price) next[id] = 'Tulis harga lebih dari 0, contoh 150.000 atau 1.450,50.'
+      else lines.push({ stock_item_id: id, price, unit: row.price_unit })
+    }
+    setErrors(next)
+    if (Object.keys(next).length > 0 || lines.length === 0) return
+    setBusy(true)
+    setMessage(undefined)
+    try {
+      await api.post(`/owner/outlets/${outletId}/stock-costs`, { lines }, { 'Idempotency-Key': key })
+      setKey(newKey())
+      setDrafts({})
+      setEditing({})
+      setMessage({ tone: 'success', text: `Harga disimpan untuk ${lines.length} bahan.` })
+      await costs.reload()
+    } catch (e) {
+      setMessage({ tone: 'danger', text: errorMessage(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function switchOutlet(id: string) {
+    setOutletId(id)
+    setDrafts({})
+    setEditing({})
+    setErrors({})
+    setMessage(undefined)
+  }
+
+  const chip = (value: boolean, label: string) => (
+    <button type="button" aria-pressed={onlyMissing === value} onClick={() => setOnlyMissing(value)}
+      className={`rounded-full px-2.5 py-1 text-[12px] ${onlyMissing === value ? 'bg-primary-soft font-semibold text-primary' : 'text-text-muted hover:text-text'}`}>
+      {label}
+    </button>
+  )
+
+  return (
+    <Card title={`Harga pokok bahan · ${outletName}`} actions={
+      <span className="flex flex-wrap items-center gap-2">
+        <Select aria-label="Outlet harga bahan" className="h-8 w-auto" value={outletId} onChange={(e) => switchOutlet(e.target.value)}>
+          {me.outlets.map((o) => <option key={o.id} value={o.id}>Outlet: {o.name}</option>)}
+        </Select>
+        {chip(false, `Semua (${all.length})`)}
+        {chip(true, `Belum ada harga (${costs.data?.missing_count ?? 0})`)}
+      </span>
+    }>
+      {costs.error ? <Alert>{errorMessage(costs.error)}</Alert> : null}
+      {costs.data && costs.data.missing_with_stock_count > 0 && (
+        <div className="mb-3"><Alert tone="warning">
+          ⚠ {costs.data.missing_with_stock_count} bahan masih ada stoknya tapi belum ada harga. Isi harganya di bawah — sampai diisi, bahan ini tidak dihitung di nilai stok dan HPP.
+        </Alert></div>
+      )}
+      {costs.loading && !costs.data ? <Loading /> : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-left text-[12px]">
+            <thead className="text-[11px] tracking-wide text-text-muted uppercase">
+              <tr>
+                <th className="pb-2 font-medium">Bahan</th>
+                <th className="pb-2 font-medium">Stok sekarang</th>
+                <th className="pb-2 font-medium">Harga pokok (rata-rata)</th>
+                <th className="pb-2 font-medium">Harga terakhir dari</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const id = r.stock_item_id
+                const open = r.avg_unit_cost == null || editing[id]
+                return (
+                  <tr key={id} className="border-t border-border align-top">
+                    <td className="py-2.5">{itemLabel(r)}</td>
+                    <td className="py-2.5">{formatQty(r.on_hand, r.unit, r.display_unit)}</td>
+                    <td className="py-2.5">
+                      {open ? (
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          Rp
+                          <TextInput aria-label={`Harga ${r.name}`} inputMode="decimal"
+                            className={`h-8 w-28 ${errors[id] ? 'border-danger' : ''}`} value={drafts[id] ?? ''}
+                            onChange={(e) => { setDrafts({ ...drafts, [id]: e.target.value }); setErrors({ ...errors, [id]: '' }) }} />
+                          / {r.price_unit}
+                          {r.cost_per_display_unit != null && (
+                            <span className="text-text-muted">(tadinya {formatPrice(r.cost_per_display_unit)})</span>
+                          )}
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-3">
+                          {formatPrice(r.cost_per_display_unit ?? 0)} / {r.price_unit}
+                          <LinkButton className="text-[12px]" onClick={() => setEditing({ ...editing, [id]: true })}>✎ Ubah</LinkButton>
+                        </span>
+                      )}
+                      {errors[id] ? <p className="mt-1 text-[12px] text-danger">{errors[id]}</p> : null}
+                    </td>
+                    <td className={`py-2.5 ${r.avg_unit_cost == null ? 'text-warning' : 'text-text-muted'}`}>{source(r)}</td>
+                  </tr>
+                )
+              })}
+              {costs.data && rows.length === 0 && (
+                <tr><td colSpan={4} className="py-4 text-text-muted">{onlyMissing ? 'Semua bahan sudah punya harga.' : 'Belum ada bahan di outlet ini.'}</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="mt-3 text-[12px] text-text-muted">
+        Atur harga: tekan ✎ Ubah atau isi kolom kosong, lalu Simpan harga. Bisa kapan saja, misalnya saat harga pasar berubah; harga baru
+        menggantikan rata-rata untuk stok yang ada sekarang. Setiap perubahan dicatat; pergerakan stok yang sudah lewat tetap memakai harganya sendiri.
+        Selain itu harga pokok berubah otomatis dari PO yang diterima, restock manual, dan produksi. Desimal boleh (maks. 2 angka).
+      </p>
+      {message && <div className="mt-3"><Alert tone={message.tone}>{message.text}</Alert></div>}
+      <div className="mt-3 flex justify-end">
+        <Button variant="action" onClick={() => void save()} disabled={busy || changed.length === 0}>
+          {busy ? 'Menyimpan…' : 'Simpan harga'}
+        </Button>
       </div>
     </Card>
   )

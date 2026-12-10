@@ -2135,6 +2135,73 @@
         "title": "CorrectionIn",
         "type": "object"
       },
+      "CostActor": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "role"
+        ],
+        "title": "CostActor",
+        "type": "object"
+      },
+      "CostSource": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "purchase_order_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Order Number"
+          },
+          "type": {
+            "enum": [
+              "purchase_order",
+              "restock",
+              "production",
+              "owner",
+              "sale_reversal"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "purchase_order_number",
+          "at",
+          "actor"
+        ],
+        "title": "CostSource",
+        "type": "object"
+      },
       "Crowd": {
         "properties": {
           "active_orders": {
@@ -3978,6 +4045,25 @@
             ],
             "title": "Note"
           },
+          "price_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "g",
+                  "kg",
+                  "ml",
+                  "L",
+                  "pcs"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unit of unit_price; must match the item's base unit",
+            "title": "Price Unit"
+          },
           "quantity": {
             "anyOf": [
               {
@@ -4003,6 +4089,21 @@
             ],
             "title": "Type",
             "type": "string"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restock only, required there (FR4.16): purchase price per price_unit, rupiah > 0, at most 2 decimals",
+            "title": "Unit Price"
           }
         },
         "required": [
@@ -4092,6 +4193,17 @@
               }
             ],
             "title": "Order No"
+          },
+          "purchase_price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PurchasePrice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Price typed on a manual restock ('@ Rp 150.000/kg')"
           },
           "quantity": {
             "title": "Quantity",
@@ -8232,6 +8344,31 @@
         "title": "PublicLinkOut",
         "type": "object"
       },
+      "PurchasePrice": {
+        "properties": {
+          "price": {
+            "title": "Price",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "g",
+              "kg",
+              "ml",
+              "L",
+              "pcs"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "price",
+          "unit"
+        ],
+        "title": "PurchasePrice",
+        "type": "object"
+      },
       "QrTokenOut": {
         "properties": {
           "qr_token": {
@@ -9984,6 +10121,191 @@
           "line_total"
         ],
         "title": "StatusItem",
+        "type": "object"
+      },
+      "StockCostLine": {
+        "properties": {
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Rupiah > 0 per unit, decimals optional (at most 2)",
+            "title": "Price"
+          },
+          "stock_item_id": {
+            "format": "uuid",
+            "title": "Stock Item Id",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "g",
+              "kg",
+              "ml",
+              "L",
+              "pcs"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stock_item_id",
+          "price",
+          "unit"
+        ],
+        "title": "StockCostLine",
+        "type": "object"
+      },
+      "StockCostRow": {
+        "properties": {
+          "avg_unit_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rupiah per base unit, at most 2 decimals; null = belum ada harga",
+            "title": "Avg Unit Cost"
+          },
+          "cost_per_display_unit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whole rupiah per price_unit",
+            "title": "Cost Per Display Unit"
+          },
+          "cost_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "display_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Unit"
+          },
+          "kind": {
+            "enum": [
+              "raw",
+              "prep"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "on_hand": {
+            "title": "On Hand",
+            "type": "string"
+          },
+          "price_unit": {
+            "enum": [
+              "kg",
+              "L",
+              "pcs"
+            ],
+            "title": "Price Unit",
+            "type": "string"
+          },
+          "stock_item_id": {
+            "format": "uuid",
+            "title": "Stock Item Id",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "g",
+              "ml",
+              "pcs"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stock_item_id",
+          "name",
+          "kind",
+          "unit",
+          "display_unit",
+          "on_hand",
+          "avg_unit_cost",
+          "cost_per_display_unit",
+          "price_unit",
+          "cost_source"
+        ],
+        "title": "StockCostRow",
+        "type": "object"
+      },
+      "StockCostsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StockCostRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "missing_count": {
+            "title": "Missing Count",
+            "type": "integer"
+          },
+          "missing_with_stock_count": {
+            "title": "Missing With Stock Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "missing_with_stock_count",
+          "missing_count",
+          "items"
+        ],
+        "title": "StockCostsResponse",
+        "type": "object"
+      },
+      "StockCostsUpdate": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/StockCostLine"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "StockCostsUpdate",
         "type": "object"
       },
       "StockCounts": {
@@ -17568,6 +17890,128 @@
         "summary": "Put Settings",
         "tags": [
           "owner: tables & reservation rules"
+        ]
+      }
+    },
+    "/api/v1/owner/outlets/{outlet_id}/stock-costs": {
+      "get": {
+        "description": "O6c table: cost per item at the outlet, where it came from, and the items without one.",
+        "operationId": "get_stock_costs_api_v1_owner_outlets__outlet_id__stock_costs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outlet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Outlet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "missing",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Missing",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockCostsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Stock Costs",
+        "tags": [
+          "owner: stock"
+        ]
+      },
+      "post": {
+        "description": "O6c \"Simpan harga\": set costs any time; each replaces the item's average (FR4.17).",
+        "operationId": "set_stock_costs_api_v1_owner_outlets__outlet_id__stock_costs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "outlet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Outlet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockCostsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockCostsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Stock Costs",
+        "tags": [
+          "owner: stock"
         ]
       }
     },
