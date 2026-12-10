@@ -4,11 +4,12 @@
 // Endpoints: GET /ops/outlets/{id}/stock, POST/GET /ops/outlets/{id}/stock-movements
 // (?stock_item_id=&type=&from=&to=), GET /owner/outlets/{id}/stock-movements/export (owner only).
 // The riwayat filters and "⭳ Unduh CSV" are not drawn on S7; added on request (issue #37).
+// T-156 (S7, M5c): a Restock needs "Harga beli per kg/L/pcs" (FR4.16); the price shows in the riwayat.
 // Stock is never edited directly: only through append-only movements.
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useSession } from '../app/session'
 import { errorMessage } from '../lib/api'
-import { displayFactor, formatDelta, formatQty, formatTime, itemLabel } from '../lib/format'
+import { displayFactor, formatDelta, formatPrice, formatQty, formatRupiah, formatTime, itemLabel, parsePrice, priceUnit } from '../lib/format'
 import type { Movement, OutletPrepItem, StockResponse, StockRow } from '../lib/types'
 import { newKey } from '../lib/newKey'
 import { useLoad } from '../lib/useLoad'
@@ -231,7 +232,9 @@ export default function StockPage() {
                   <span className="w-14 shrink-0">{MOVE_LABEL[m.type]}</span>
                   <span className="min-w-0">
                     {formatDelta(m.quantity, m.unit, m.display_unit)} {m.stock_item.toLowerCase()}
-                    {m.order_no ? ` · ${m.order_no}` : ''}{m.note ? ` · ${m.note}` : ''} · {m.actor}
+                    {m.order_no ? ` · ${m.order_no}` : ''}
+                    {m.purchase_price ? ` · @ ${formatPrice(m.purchase_price.price)}/${m.purchase_price.unit}` : ''}
+                    {m.note ? ` · ${m.note}` : ''} · {m.actor}
                   </span>
                 </li>
               ))}
@@ -408,12 +411,21 @@ function MovementForm({ chips, type, items, preselect, onSaved }: {
   const [amount, setAmount] = useState('')
   const [sign, setSign] = useState<1 | -1>(1)
   const [note, setNote] = useState('')
+  const [price, setPrice] = useState('')
+  const [priceError, setPriceError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string }>()
   // A prep item only goes up through Produksi, so Restock lists raw items only (S7b note).
   const choices = type === 'restock' ? items.filter((i) => i.kind !== 'prep') : items
   const item = choices.find((i) => i.stock_item_id === itemId)
   const displayUnit = item?.display_unit ?? item?.unit ?? ''
+  // M5c / S7: the price is per kg / L / pcs; the total follows the amount typed.
+  const perUnit = item ? priceUnit(item.unit) : 'kg'
+  const typedQty = Number(amount.replace(',', '.'))
+  const parsedPrice = parsePrice(price)
+  const total = item && parsedPrice && Number.isFinite(typedQty) && typedQty > 0
+    ? Math.round(((typedQty * displayFactor(item.display_unit)) / (perUnit === 'pcs' ? 1 : 1000)) * Number(parsedPrice))
+    : null
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -421,6 +433,10 @@ function MovementForm({ chips, type, items, preselect, onSaved }: {
     const typed = Number(amount.replace(',', '.'))
     if (!Number.isFinite(typed) || typed <= 0) return setMessage({ tone: 'danger', text: 'Isi jumlah lebih dari 0.' })
     const base = Math.round(typed * displayFactor(item.display_unit) * 1000) / 1000
+    if (type === 'restock' && !parsedPrice) {
+      return setPriceError(price.trim() ? 'Tulis harga seperti 150.000 atau 1.450,50.' : 'Isi harga beli dulu, ya.')
+    }
+    setPriceError(undefined)
     setBusy(true)
     setMessage(undefined)
     try {
@@ -429,9 +445,11 @@ function MovementForm({ chips, type, items, preselect, onSaved }: {
         stock_item_id: item.stock_item_id,
         quantity: String(type === 'adjustment' ? sign * base : base),
         note: note.trim() || null,
+        ...(type === 'restock' ? { unit_price: parsedPrice, price_unit: perUnit } : {}),
       })
       setAmount('')
       setNote('')
+      setPrice('')
       setMessage({ tone: 'success', text: 'Movement disimpan.' })
       await onSaved()
     } catch (e) {
@@ -446,7 +464,12 @@ function MovementForm({ chips, type, items, preselect, onSaved }: {
       <form onSubmit={submit} noValidate>
         {chips}
         <Field label="Bahan" htmlFor="move-item">
-          <Select id="move-item" value={itemId} onChange={(e) => setItemId(e.target.value)}>
+          <Select id="move-item" value={itemId} onChange={(e) => {
+            // The price is per kg / L / pcs of the item: a price typed for another unit must not carry over.
+            const next = choices.find((i) => i.stock_item_id === e.target.value)
+            if (!next || priceUnit(next.unit) !== perUnit) { setPrice(''); setPriceError(undefined) }
+            setItemId(e.target.value)
+          }}>
             <option value="">Pilih bahan</option>
             {choices.map((i) => <option key={i.stock_item_id} value={i.stock_item_id}>{itemLabel(i)}</option>)}
           </Select>
@@ -465,8 +488,24 @@ function MovementForm({ chips, type, items, preselect, onSaved }: {
             <span>{displayUnit}</span>
           </div>
         </Field>
+        {type === 'restock' && (
+          <Field label={`Harga beli per ${perUnit} *`} htmlFor="move-price">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>Rp</span>
+              <TextInput id="move-price" inputMode="decimal" className={`w-32 ${priceError ? 'border-danger' : ''}`}
+                aria-invalid={priceError ? true : undefined} value={price}
+                onChange={(e) => { setPrice(e.target.value); setPriceError(undefined) }} />
+              <span>/ {perUnit}</span>
+              {total != null && <span className="text-[12px]">· Total {formatRupiah(total)}</span>}
+            </div>
+            {priceError
+              ? <p className="mt-1 text-[12px] text-danger">{priceError}</p>
+              : <p className="mt-1 text-[11px] text-text-muted">Wajib untuk Restock. Belanja ke supplier: pakai PO.</p>}
+          </Field>
+        )}
         <Field label="Catatan" htmlFor="move-note">
-          <TextInput id="move-note" placeholder="Kiriman supplier pagi" value={note} onChange={(e) => setNote(e.target.value)} />
+          <TextInput id="move-note" placeholder={type === 'restock' ? 'Toko Kopi Priangan, nota #2231' : 'Kiriman supplier pagi'}
+            value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
         {message && <div className="mb-3"><Alert tone={message.tone}>{message.text}</Alert></div>}
         <Button type="submit" variant="action" className="w-full" disabled={busy || !item || !amount}>

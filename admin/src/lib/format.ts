@@ -184,6 +184,30 @@ export function formatMinutes(minutes: number, long = false): string {
   return h ? `${h} j ${m} ${unit}` : `${minutes % 60} ${unit}`
 }
 
+const rupiahCents = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 })
+
+/** A price that may carry up to 2 decimals (T-156): "Rp 150.000", "Rp 1.450,5". */
+export function formatPrice(amount: string | number): string {
+  return `Rp ${rupiahCents.format(Number(amount))}`
+}
+
+/**
+ * A typed price in id-ID style → the API's decimal string, or null when it is not a price above 0
+ * with at most 2 decimals. Dots are thousands and a comma is the decimal mark: "150.000" → "150000",
+ * "1.450,50" → "1450.50", "18500" → "18500".
+ */
+export function parsePrice(text: string): string | null {
+  const plain = text.trim().replace(/^rp\s*/i, '').replace(/\s/g, '')
+  if (!/^\d{1,3}(\.\d{3})*(,\d{1,2})?$|^\d+(,\d{1,2})?$/.test(plain)) return null
+  const normalized = plain.replace(/\./g, '').replace(',', '.')
+  return Number(normalized) > 0 ? normalized : null
+}
+
+/** Unit a price is typed and shown in (O6c, S7 restock): per kg / L / pcs. */
+export function priceUnit(unit: string): 'kg' | 'L' | 'pcs' {
+  return unit === 'g' ? 'kg' : unit === 'ml' ? 'L' : 'pcs'
+}
+
 /** "Milk base · setengah jadi": how prep items (T-150) are named in pickers and lists (O6, S7). */
 export function itemLabel(item: { name: string; kind?: string }): string {
   return item.kind === 'prep' ? `${item.name} · setengah jadi` : item.name

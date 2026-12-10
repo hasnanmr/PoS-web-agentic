@@ -156,6 +156,15 @@ const ERROR_COPY: Record<string, string> = {
   tablet_already_paired: 'Outlet ini sudah punya tablet absensi. Lupakan perangkat lama dulu untuk pairing tablet baru.',
 }
 
+const PRICE_ERRORS: Record<string, string> = {
+  required: 'Isi harga beli dulu, ya.',
+  price_required: 'Isi harga beli dulu, ya.',
+  too_many_decimals: 'Harga maksimal 2 angka di belakang koma.',
+  too_large: 'Harganya terlalu besar. Cek lagi angkanya, ya.',
+  unit_mismatch: 'Satuan harga tidak cocok dengan bahan ini.',
+  not_allowed: 'Harga beli hanya diisi untuk Restock.',
+}
+
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === 'insufficient_stock' && typeof error.details.stock_item === 'string' && typeof error.details.needed === 'string') {
@@ -163,6 +172,11 @@ export function errorMessage(error: unknown): string {
       const unit = String(error.details.unit ?? '')
       const shown = typeof error.details.display_unit === 'string' ? error.details.display_unit : null
       return `Stok ${error.details.stock_item.toLowerCase()} tidak cukup (butuh ${formatQty(error.details.needed, unit, shown)}, ada ${formatQty(String(error.details.on_hand ?? '0'), unit, shown)})`
+    }
+    // T-156: restock purchase price (S7 / M5c, field unit_price) and O6c Harga bahan (field lines).
+    if (error.code === 'validation_failed' && (error.details.field === 'unit_price' || error.details.field === 'lines')) {
+      const priceText = PRICE_ERRORS[String(error.details.reason)]
+      if (priceText) return priceText
     }
     if (error.code === 'validation_failed' && error.details.reason === 'prep_ingredient_not_raw') {
       return 'Hanya bahan baku yang bisa dipilih untuk resep bahan setengah jadi (satu level).'

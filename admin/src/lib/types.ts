@@ -241,6 +241,36 @@ export interface Movement {
   note: string | null
   actor_type: string
   actor: string
+  /** Price typed on a manual restock (T-156): "@ Rp 150.000/kg". */
+  purchase_price?: { price: string; unit: string } | null
+}
+
+// Stock cost, O6c Harga bahan (T-156) ---------------------------------------------------
+
+export interface StockCostRow {
+  stock_item_id: string
+  name: string
+  kind: StockKind
+  unit: Unit
+  display_unit: DisplayUnit | null
+  on_hand: string
+  /** Rupiah per base unit (max 2 decimals); null = belum ada harga. */
+  avg_unit_cost: string | null
+  /** Rupiah per price_unit: whole for kg / L, up to 2 decimals for pcs. */
+  cost_per_display_unit: string | null
+  price_unit: 'kg' | 'L' | 'pcs'
+  cost_source: {
+    type: 'purchase_order' | 'restock' | 'production' | 'owner' | 'sale_reversal'
+    purchase_order_number: string | null
+    at: string
+    actor: { name: string; role: string } | null
+  } | null
+}
+
+export interface StockCostsResponse {
+  missing_with_stock_count: number
+  missing_count: number
+  items: StockCostRow[]
 }
 
 // Orders, bills, shifts (S1, S2, S3, S5, S8) ------------------------------------------

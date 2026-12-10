@@ -21,6 +21,7 @@ from psycopg import AsyncConnection, errors
 from psycopg.rows import dict_row
 
 from app.core import stock as stock_core
+from app.core import stock_cost
 from app.core.actor import ActorContext
 from app.core.audit import record_audit
 from app.core.errors import ConflictError, NotFoundError, ValidationFailedError
@@ -308,13 +309,20 @@ async def record_production(
                     ctx.actor_id,
                 ),
             )
+            # FR4.15: raw items go out at their average cost (set by the trigger); the prep
+            # item comes in at what they cost ÷ the quantity made, or without a cost when any
+            # raw item has none (it is then valued at its current average).
+            raw_total: Decimal | None = Decimal(0)
             for stock_item_id, mtype, qty in movements:
-                await conn.execute(
+                cost = None
+                if mtype == "production" and raw_total is not None:
+                    cost = stock_cost.computed_cost(raw_total / qty)
+                cur = await conn.execute(
                     """
                     insert into app.stock_movements
                       (tenant_id, outlet_id, stock_item_id, type, quantity, note,
-                       production_batch_id, actor_type, actor_id)
-                    values (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                       production_batch_id, actor_type, actor_id, unit_cost)
+                    values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning unit_cost
                     """,
                     (
                         ctx.tenant_id,
@@ -326,8 +334,16 @@ async def record_production(
                         batch_id,
                         ctx.actor_type.value,
                         ctx.actor_id,
+                        cost,
                     ),
                 )
+                if mtype == "production_use":
+                    used_cost = (await cur.fetchone())[0]  # type: ignore[index]
+                    raw_total = (
+                        None
+                        if raw_total is None or used_cost is None
+                        else raw_total + (-qty) * used_cost
+                    )
     except errors.CheckViolation as exc:
         if getattr(exc.diag, "constraint_name", None) != "outlet_stock_on_hand_check":
             raise

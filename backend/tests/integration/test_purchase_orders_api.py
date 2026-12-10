@@ -198,6 +198,11 @@ def test_scheme_1_pay_later_check_close_then_instalments(client, ctx) -> None:
         (po["id"],),
     )
     assert moved == [(Decimal("20000.000"), "restock", "PO-A-0001")]
+    # AC4.14 (FR4.15): the PO price per base unit (Rp18.000/L = Rp18/ml) is the movement's cost.
+    cost = admin_sql(
+        "select unit_cost from app.stock_movements where purchase_order_id = %s", (po["id"],)
+    )
+    assert cost == [(Decimal("18.00"),)]
 
     res = client.post(f"/api/v1/ops/purchase-orders/{po['id']}/close", headers=ctx["staff"])
     assert res.status_code == 200, res.text

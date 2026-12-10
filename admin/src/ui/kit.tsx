@@ -136,10 +136,11 @@ export function LinkButton({ className = '', ...props }: ButtonHTMLAttributes<HT
   )
 }
 
-export function Alert({ tone = 'danger', children }: { tone?: 'danger' | 'success' | 'info'; children: ReactNode }) {
+export function Alert({ tone = 'danger', children }: { tone?: 'danger' | 'success' | 'info' | 'warning'; children: ReactNode }) {
   const tones = {
     danger: 'bg-danger-soft text-danger',
     success: 'bg-success-soft text-success',
+    warning: 'bg-warning-soft text-warning',
     info: 'bg-primary-soft text-text',
   }
   return (

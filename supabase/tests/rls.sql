@@ -166,9 +166,11 @@ select pg_temp.check((select status = 'confirmed' from app.orders where id = '00
 set local role app_backend;
 select pg_temp.expect_error($$update app.outlets set pb1_enabled = false$$, 'staff editing outlet settings');
 
-insert into app.stock_movements (tenant_id, outlet_id, stock_item_id, type, quantity, actor_type, actor_id)
+insert into app.stock_movements (tenant_id, outlet_id, stock_item_id, type, quantity, actor_type, actor_id,
+                                 purchase_price, purchase_price_unit, unit_cost)
 values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1',
-        '00000000-0000-0000-0000-0000000000d1', 'restock', 500, 'user', '00000000-0000-0000-0000-0000000000f1');
+        '00000000-0000-0000-0000-0000000000d1', 'restock', 500, 'user', '00000000-0000-0000-0000-0000000000f1',
+        150000, 'kg', 150);
 select pg_temp.check((select on_hand = 500 from app.outlet_stock), 'restock by staff updates stock through the trigger');
 select pg_temp.expect_error($$update app.outlet_stock set on_hand = 9999$$, 'editing the stock level directly (AC4.1)');
 -- Waste (outgoing) movement succeeds with enough stock and is rejected below zero.

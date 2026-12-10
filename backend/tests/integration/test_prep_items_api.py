@@ -94,11 +94,14 @@ def ctx(client: TestClient) -> dict[str, Any]:
     return {"tenant": tenant, "outlet": outlet, "owner": owner, "staff": staff, **ids}
 
 
-def _move(client, ctx, item: str, type_: str, qty: str, who: str = "staff"):
+def _move(client, ctx, item: str, type_: str, qty: str, who: str = "staff", price: str = "10"):
+    body = {"type": type_, "stock_item_id": ctx[item], "quantity": qty}
+    if type_ == "restock":  # FR4.16: a manual restock needs a price (here per base unit)
+        view = client.get(f"/api/v1/ops/outlets/{ctx['outlet']}/stock", headers=ctx[who]).json()
+        unit = next(i for i in view["items"] if i["stock_item_id"] == ctx[item])["unit"]
+        body |= {"unit_price": price, "price_unit": unit}
     return client.post(
-        f"/api/v1/ops/outlets/{ctx['outlet']}/stock-movements",
-        headers=ctx[who],
-        json={"type": type_, "stock_item_id": ctx[item], "quantity": qty},
+        f"/api/v1/ops/outlets/{ctx['outlet']}/stock-movements", headers=ctx[who], json=body
     )
 
 
