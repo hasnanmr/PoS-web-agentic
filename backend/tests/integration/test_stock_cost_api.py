@@ -96,6 +96,7 @@ def ctx(client: TestClient) -> dict[str, Any]:
         "matcha": item("Matcha uji", "g"),
         "milk_base": item("Milk base uji", "ml", "prep"),
         "saus": item("Saus uji", "ml", "prep"),
+        "cup": item("Cup uji", "pcs"),
     }
 
 
@@ -148,13 +149,15 @@ def test_manual_restock_needs_a_price_and_moves_the_average(client, ctx) -> None
     assert res.status_code == 422 and res.json()["error"]["details"]["reason"] == "unit_mismatch"
     res = _move(client, ctx, "kopi", "waste", "10", unit_price="150000", price_unit="kg")
     assert res.status_code == 422 and res.json()["error"]["details"]["reason"] == "not_allowed"
+    res = _move(client, ctx, "kopi", "restock", "2000", unit_price="1e30", price_unit="kg")
+    assert res.status_code == 422 and res.json()["error"]["details"]["reason"] == "too_large"
     assert Decimal(_row(client, ctx, "kopi")["on_hand"]) == 2000
 
     res = _move(client, ctx, "kopi", "restock", "2000", unit_price="160000", price_unit="kg")
     assert res.status_code == 201, res.text
     row = _row(client, ctx, "kopi")
     assert Decimal(row["on_hand"]) == 4000
-    assert Decimal(row["avg_unit_cost"]) == 150 and row["cost_per_display_unit"] == 150000
+    assert Decimal(row["avg_unit_cost"]) == 150 and row["cost_per_display_unit"] == "150000"
     assert row["price_unit"] == "kg"
     assert row["cost_source"]["type"] == "restock" and row["cost_source"]["actor"]["name"] == "Rina"
     assert _last_cost(ctx, "kopi", "restock") == 160
@@ -251,7 +254,7 @@ def test_production_costs_its_raw_items(client, ctx) -> None:
     assert _last_cost(ctx, "milk_base", "production") == Decimal("19.45")  # 38.900 / 2.000 ml
     row = _row(client, ctx, "milk_base")
     assert Decimal(row["avg_unit_cost"]) == Decimal("19.45")
-    assert row["cost_per_display_unit"] == 19450 and row["cost_source"]["type"] == "production"
+    assert row["cost_per_display_unit"] == "19450" and row["cost_source"]["type"] == "production"
 
     # A raw item without a cost: the production has none of its own, so the prep item comes in
     # at its current average, which does not change.
@@ -310,11 +313,25 @@ def test_owner_sets_costs_any_time(client, ctx) -> None:
     # Decimals are optional, at most 2.
     assert _set(client, ctx, ("sirup", "1450.50", "L")).status_code == 200
     assert Decimal(_row(client, ctx, "sirup")["avg_unit_cost"]) == Decimal("1.45")
-    res = _set(client, ctx, ("sirup", "1.234", "L"))
+    # Errors name the row (map: details {field: lines, stock_item_id, reason}).
+    res = _set(client, ctx, ("matcha", "450000", "kg"), ("sirup", "1.234", "L"))
     assert res.status_code == 422
-    assert res.json()["error"]["details"]["reason"] == "too_many_decimals"
+    assert res.json()["error"]["details"] == {
+        "field": "lines",
+        "stock_item_id": ctx["sirup"],
+        "reason": "too_many_decimals",
+    }
     res = _set(client, ctx, ("sirup", "1000", "kg"))
-    assert res.status_code == 422 and res.json()["error"]["details"]["reason"] == "unit_mismatch"
+    assert res.status_code == 422
+    assert res.json()["error"]["details"] == {
+        "field": "lines",
+        "stock_item_id": ctx["sirup"],
+        "reason": "unit_mismatch",
+    }
+    # Per pcs, the 2 decimals typed show as typed (O6c "Rp 450,50 / pcs").
+    assert _move(client, ctx, "cup", "adjustment", "10").status_code == 201
+    assert _set(client, ctx, ("cup", "450.50", "pcs")).status_code == 200
+    assert _row(client, ctx, "cup")["cost_per_display_unit"] == "450.50"
     res = _set(client, ctx, ("sirup", "0", "L"))
     assert res.status_code == 422
 

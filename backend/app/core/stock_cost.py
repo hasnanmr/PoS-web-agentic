@@ -49,13 +49,14 @@ def parse_price(value: object, *, field: str) -> Decimal:
         raise ValidationFailedError(
             "the price must be more than Rp 0", {"field": field, "reason": "price_required"}
         )
-    if price != price.quantize(CENT):
-        raise ValidationFailedError(
-            "at most 2 decimals", {"field": field, "reason": "too_many_decimals"}
-        )
+    # Size first: quantize() raises InvalidOperation past 28 digits (e.g. "1e30").
     if price >= Decimal("1000000000000"):
         raise ValidationFailedError(
             "the price is too large", {"field": field, "reason": "too_large"}
+        )
+    if price != price.quantize(CENT):
+        raise ValidationFailedError(
+            "at most 2 decimals", {"field": field, "reason": "too_many_decimals"}
         )
     return price
 
@@ -76,12 +77,22 @@ def unit_cost(price: Decimal, price_unit: str, base_unit: str, *, field: str) ->
     return cost
 
 
-def cost_per_display_unit(avg: Decimal | None, base_unit: str) -> int | None:
-    """Whole rupiah per kg / L / pcs, as O6c shows it."""
+def computed_cost(value: Decimal) -> Decimal | None:
+    """A cost derived from a PO line or a production, per base unit. Rp 0 (a free line, a price
+    not known yet, or one that rounds below Rp 0,005 per base unit) is not a cost: ``None``
+    keeps the item at "belum ada harga" / its current average instead of dragging it to 0."""
+    cost = round_cost(value)
+    return cost if cost > 0 else None
+
+
+def cost_per_display_unit(avg: Decimal | None, base_unit: str) -> Decimal | None:
+    """Rupiah per kg / L / pcs, as O6c shows it: whole for kg / L, up to 2 decimals for pcs
+    (the average has 2 decimals per base unit, so times 1000 is always whole)."""
     if avg is None:
         return None
     factor = UNIT_FACTOR[base_unit][DISPLAY_PRICE_UNIT[base_unit]]
-    return int((avg * factor).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    value = (avg * factor).quantize(CENT)
+    return value.quantize(Decimal(1)) if value == value.to_integral_value() else value
 
 
 async def stock_costs(
@@ -188,12 +199,13 @@ async def set_stock_costs(
         row = await cur.fetchone()
         if row is None:
             raise NotFoundError("stock item")
-        price = parse_price(line["price"], field=field)
+        # Map contract: details {field: lines, stock_item_id, reason} so O6c marks the row.
         details = {"field": "lines", "stock_item_id": str(sid)}
         try:
+            price = parse_price(line["price"], field=field)
             cost = unit_cost(price, line["unit"], row[0], field=field)
         except ValidationFailedError as exc:
-            raise ValidationFailedError(str(exc), {**details, **exc.details}) from None
+            raise ValidationFailedError(str(exc), {**exc.details, **details}) from None
         prepared.append((sid, cost, price, line["unit"]))
     # Fixed order, as the movement trigger locks outlet_stock rows.
     for sid, cost, price, unit in sorted(prepared, key=lambda p: str(p[0])):

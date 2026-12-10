@@ -256,7 +256,8 @@ export interface StockCostRow {
   on_hand: string
   /** Rupiah per base unit (max 2 decimals); null = belum ada harga. */
   avg_unit_cost: string | null
-  cost_per_display_unit: number | null
+  /** Rupiah per price_unit: whole for kg / L, up to 2 decimals for pcs. */
+  cost_per_display_unit: string | null
   price_unit: 'kg' | 'L' | 'pcs'
   cost_source: {
     type: 'purchase_order' | 'restock' | 'production' | 'owner' | 'sale_reversal'

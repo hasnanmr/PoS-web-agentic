@@ -10179,13 +10179,13 @@
           "cost_per_display_unit": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Whole rupiah per price_unit",
+            "description": "Rupiah per price_unit: whole for kg / L, up to 2 decimals for pcs",
             "title": "Cost Per Display Unit"
           },
           "cost_source": {

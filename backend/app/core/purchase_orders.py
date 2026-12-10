@@ -762,8 +762,9 @@ async def receive(
                     po_id,
                     ctx.actor_type.value,
                     ctx.actor_id,
-                    # FR4.15: the PO line's price per base unit moves the average cost.
-                    stock_cost.round_cost(Decimal(line["unit_price"]) / line["base_factor"]),
+                    # FR4.15: the PO line's price per base unit moves the average cost; a
+                    # Rp 0 line carries no cost (it must not pull the average to 0).
+                    stock_cost.computed_cost(Decimal(line["unit_price"]) / line["base_factor"]),
                 ),
             )
             movement_id = (await cur.fetchone())[0]  # type: ignore[index]

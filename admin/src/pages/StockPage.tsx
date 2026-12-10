@@ -464,7 +464,12 @@ function MovementForm({ chips, type, items, preselect, onSaved }: {
       <form onSubmit={submit} noValidate>
         {chips}
         <Field label="Bahan" htmlFor="move-item">
-          <Select id="move-item" value={itemId} onChange={(e) => setItemId(e.target.value)}>
+          <Select id="move-item" value={itemId} onChange={(e) => {
+            // The price is per kg / L / pcs of the item: a price typed for another unit must not carry over.
+            const next = choices.find((i) => i.stock_item_id === e.target.value)
+            if (!next || priceUnit(next.unit) !== perUnit) { setPrice(''); setPriceError(undefined) }
+            setItemId(e.target.value)
+          }}>
             <option value="">Pilih bahan</option>
             {choices.map((i) => <option key={i.stock_item_id} value={i.stock_item_id}>{itemLabel(i)}</option>)}
           </Select>

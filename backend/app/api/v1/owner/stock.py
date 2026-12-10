@@ -129,7 +129,9 @@ class StockCostRow(BaseModel):
     avg_unit_cost: Decimal | None = Field(
         description="Rupiah per base unit, at most 2 decimals; null = belum ada harga"
     )
-    cost_per_display_unit: int | None = Field(description="Whole rupiah per price_unit")
+    cost_per_display_unit: Decimal | None = Field(
+        description="Rupiah per price_unit: whole for kg / L, up to 2 decimals for pcs"
+    )
     price_unit: Literal["kg", "L", "pcs"]
     cost_source: CostSource | None
 

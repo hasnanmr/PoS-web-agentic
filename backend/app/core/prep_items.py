@@ -316,7 +316,7 @@ async def record_production(
             for stock_item_id, mtype, qty in movements:
                 cost = None
                 if mtype == "production" and raw_total is not None:
-                    cost = stock_cost.round_cost(raw_total / qty)
+                    cost = stock_cost.computed_cost(raw_total / qty)
                 cur = await conn.execute(
                     """
                     insert into app.stock_movements

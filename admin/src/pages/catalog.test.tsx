@@ -111,6 +111,18 @@ describe('S7 Stok', () => {
       type: 'restock', stock_item_id: 'kopi', quantity: '2000', note: null, unit_price: '150000', price_unit: 'kg' }]))
   })
 
+  it('drops a typed restock price when the item has another price unit (T-156)', async () => {
+    const api = fakeApi({ 'GET /ops/outlets/o-dago/stock': STOCK, 'GET /ops/outlets/o-dago/stock-movements?limit=20': { items: [], next_cursor: null } })
+    render(<WithSession session={fakeSession('staff', { api })}><StockPage /></WithSession>)
+    await screen.findByText('2,4 kg')
+    await userEvent.selectOptions(screen.getByLabelText('Bahan'), 'kopi')
+    await userEvent.type(screen.getByLabelText('Harga beli per kg *'), '150.000')
+    await userEvent.selectOptions(screen.getByLabelText('Bahan'), 'matcha')
+    expect(screen.getByLabelText('Harga beli per kg *')).toHaveValue('150.000') // same unit: kept
+    await userEvent.selectOptions(screen.getByLabelText('Bahan'), 'croissant')
+    expect(screen.getByLabelText('Harga beli per pcs *')).toHaveValue('')
+  })
+
   it('asks no price for waste and shows the restock price in the riwayat (T-156)', async () => {
     const api = fakeApi({
       'GET /ops/outlets/o-dago/stock': STOCK,
@@ -149,7 +161,7 @@ describe('O6c Harga bahan', () => {
     missing_count: 1,
     items: [
       { stock_item_id: 'kopi', name: 'Biji kopi house blend', kind: 'raw', unit: 'g', display_unit: 'kg', on_hand: '2400.000',
-        avg_unit_cost: '150.00', cost_per_display_unit: 150000, price_unit: 'kg',
+        avg_unit_cost: '150.00', cost_per_display_unit: '150000', price_unit: 'kg',
         cost_source: { type: 'purchase_order', purchase_order_number: 'PO-A-0001', at: '2026-12-08T03:00:00Z', actor: { name: 'Rina', role: 'staff' } } },
       { stock_item_id: 'matcha', name: 'Bubuk matcha', kind: 'raw', unit: 'g', display_unit: 'g', on_hand: '180.000',
         avg_unit_cost: null, cost_per_display_unit: null, price_unit: 'kg', cost_source: null },
