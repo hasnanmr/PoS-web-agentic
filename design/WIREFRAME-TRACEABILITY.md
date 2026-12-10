@@ -12,10 +12,10 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | Page | Contents | Preview |
 |---|---|---|
 | 00 · Sitemap & Flow | Sitemap per role, user flows A–H, and a story-to-screen coverage table | [00-sitemap-flow.png](previews/00-sitemap-flow.png) |
-| 01 · Admin — Owner | O1–O17 | [01-admin-owner.png](previews/01-admin-owner.png) |
-| 02 · Admin — Staff Ops | S1–S12 | [02-admin-staff.png](previews/02-admin-staff.png) |
+| 01 · Admin — Owner | O1–O20, O9c, O9d, O19b (Laporan Keuangan: O9 Cashflow, O18 Laba Rugi, O19 Nilai Stok, O20 Margin Menu) | [01-admin-owner.png](previews/01-admin-owner.png) |
+| 02 · Admin — Staff Ops | S1–S12, S7b, S7c | [02-admin-staff.png](previews/02-admin-staff.png) |
 | 03 · WhatsApp Customer (Phase 3, referensi) | W1–W12, A1–A2 — reference for the optional Phase 3 WhatsApp channel (T-148); not built in the MVP | [03-whatsapp-customer.png](previews/03-whatsapp-customer.png) |
-| 04 · Mobile 360 | M1–M6 | [04-mobile-360.png](previews/04-mobile-360.png) |
+| 04 · Mobile 360 | M1–M6, M5b–M5d | [04-mobile-360.png](previews/04-mobile-360.png) |
 | 05 · Tablet Absensi Outlet | K0–K4 | [05-tablet-absensi.png](previews/05-tablet-absensi.png) |
 | 06 · QR Meja Pelanggan (diganti page 07) | Q0–Q5, Q2a, S2 kartu order web — built in PR #47–#51; the customer screens are replaced by page 07 | [06-qr-meja-pelanggan.png](previews/06-qr-meja-pelanggan.png) |
 | 07 · Web Chat Pelanggan | C1–C15 (customer web chat: outlet link + table QR, AI agent C9/C14/C15), C8b/C7b/C7c + S2b (QR meja masuk open bill, PRD v0.24) + their behaviour note, S2 kartu order web_online/web_table, O8 link outlet & QR, pratinjau link outlet (WhatsApp / IG DM card + 1200×630 image) and the "Bagikan link outlet" note (O2 strip, O3 row), behaviour notes | [07-web-chat-pelanggan.png](previews/07-web-chat-pelanggan.png) |
@@ -28,7 +28,7 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | Screen | User stories | Tasks |
 |---|---|---|
 | O1 Login (invite-only) & Buat Bisnis | US-001, US-002, US-003, US-008 | T-006, T-010, T-011, T-024, T-066 |
-| O2 Dashboard — tab Ringkasan + strip "Link pesan online" (link outlet: Salin · Bagikan · Atur link & QR →) + keramaian (busy/quiet hours, busyness map, current crowd, item terlaris); header tabs Ringkasan · PO & Supplier; periode Hari ini · Minggu · Bulan · Rentang | US-007, US-032, US-033, US-056 | T-043, T-071, T-123, T-124 |
+| O2 Dashboard — tab Ringkasan + strip "Link pesan online" (link outlet: Salin · Bagikan · Atur link & QR →) + keramaian (busy/quiet hours, busyness map, current crowd, item terlaris); header tabs Ringkasan · PO & Supplier; periode Hari ini · Minggu · Bulan · Rentang; kartu Revenue: "Food cost 34,9%" (v0.28), "Lihat laporan keuangan →" | US-007, US-032, US-033, US-056, US-074 | T-043, T-071, T-123, T-124, T-161 |
 | O2b Dashboard — drawer detail Revenue / Order (dari tile Revenue, tile Order, bar Order per jam, baris Item terlaris): ringkasan, per outlet, daftar order → S3 | US-032, US-056 | T-071, T-124 |
 | O3 Bisnis & Outlet (Umum: baris "Link pesan" — Salin · Bagikan; PB1, payment mode + "Order QR meja" (hanya saat Open bill: Masuk open bill · staf terima dulu / Bayar dulu via QRIS), QRIS, cash drawers, attendance tablets, grace period) | US-002, US-017, US-018, US-019, US-020, US-053, US-055, US-067 | T-011, T-014, T-039, T-066, T-118, T-121, T-152 |
 | O4 Staf & Akses (staff invitation, access matrix) | US-003, US-033 | T-006, T-012, T-013, T-066 |
@@ -38,9 +38,11 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | O6c Resep & Bahan — tab Harga bahan (owner; per outlet: stok, harga pokok rata-rata per kg/L/pcs, sumber harga terakhir, "Belum ada harga", ✎ Ubah / isi harga kapan saja, "Simpan harga") | US-069 | T-156 |
 | O7 Rekomendasi (owner's picks & tags) | US-028, US-029 | T-073, T-074 |
 | O8 Meja & Aturan Reservasi (+ table QR: unduh / ganti token; link outlet & QR from page 07; the "tujuan QR" choice is removed) | US-013, US-022, US-063 | T-054, T-057, T-136, T-147 |
-| O9 Laporan Cashflow & Pengeluaran (biaya saja; PO tidak lagi di sini) | US-030, US-031, US-032 | T-041, T-042, T-043 |
-| O9b Pengeluaran (menu sidebar: pembayaran PO supplier — PO dibuka staf di S12, dibayar owner — disorot + pengeluaran langsung; KPI, per supplier, riwayat dengan chip sumber, Catat pengeluaran) | US-031, US-057, US-058 | T-042, T-130 |
-| O10 Laporan Cash Count | US-018 | T-040, T-102 |
+| O9 Laporan Keuangan — tab Cashflow (tabs Cashflow · Laba Rugi · Nilai Stok · Margin Menu; strip "Di luar kas keluar": hutang supplier + uang muka PO per hari ini; pengeluaran Per outlet / Per kategori; kartu Saldo kas & bank per akun (saldo awal, masuk, keluar, pindah, saldo akhir; ⇄ Pindah saldo, Kelola akun → O9d); Catat pengeluaran dengan Kategori* + Dibayar dari (laci / kas outlet / rekening); ↓ Unduh ▾ Excel/PDF) | US-030, US-031, US-032, US-070, US-071, US-077, US-076 | T-041, T-042, T-043, T-157, T-158, T-164, T-163 |
+| O9d Akun kas & bank (dialog: kas tunai per outlet + rekening bank, saldo awal + tanggal, QRIS masuk ke, Pindah saldo, Sesuaikan saldo) | US-077 | T-164 |
+| O9c Kategori pengeluaran (dialog dari O9b; 9 bawaan + Setor PB1 sistem + buatan owner; tambah, ganti nama, nonaktifkan, tanpa hapus) | US-070 | T-157 |
+| O9b Pengeluaran (menu sidebar: pembayaran PO supplier — PO dibuka staf di S12, dibayar owner — disorot + pengeluaran langsung; KPI, per supplier, riwayat dengan chip sumber, Catat pengeluaran; filter Kategori, kartu per kategori, Kategori* + Dibayar dari di form, ⚙ Kategori → O9c; ↓ Unduh ▾ Excel/PDF) | US-031, US-057, US-058, US-070, US-076 | T-042, T-130, T-157, T-163 |
+| O10 Laporan Cash Count (↓ Unduh ▾ Excel/PDF) | US-018, US-076 | T-040, T-102, T-163 |
 | O11 Audit Log | US-004, US-016, US-021 | T-031, T-101 |
 | O12 WhatsApp Setup & Template | US-002, US-008, US-015, US-036 | T-045, T-051, T-084, T-100 |
 | O13 Dead-letter & Antrean Pesan | US-036, US-037, US-050 | T-081, T-112 |
@@ -48,6 +50,10 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | O15 Dashboard — tab PO & Supplier: Daftar PO (chip status, filter outlet + bulan milik tab), detail PO dengan alur, riwayat, sisa hutang, Daftar supplier, + Buka PO | US-031, US-057, US-058, US-059, US-060, US-061 | T-125, T-126, T-127, T-128, T-130 |
 | O15 Daftar supplier (dialog from the PO & Supplier tab header; owner only: list, add, edit, deactivate, no delete) | US-057 | T-126, T-130 |
 | O16 Buka PO (owner dari Dashboard › PO & Supplier; staf memakai S12 dengan form yang sama; skema bayar mundur / bayar di muka, item bahan atau teks bebas) | US-057 | T-126, T-130 |
+| O18 Laporan Keuangan — tab Laba Rugi (KPI pendapatan, laba kotor, biaya, laba bersih; laporan laba rugi dengan chip Sementara/Final; kartu Posisi usaha per hari ini (kas & bank + stok + uang muka PO − hutang − PB1); Dibanding bulan lalu; menu ↓ Unduh Excel/PDF terbuka) | US-075, US-071, US-077, US-076 | T-162, T-158, T-164, T-163 |
+| O19 Laporan Keuangan — tab Nilai Stok (nilai hari ini / akhir bulan / per outlet, waste & selisih stok Rp per bahan · outlet · staf, mutasi nilai stok, Tutup buku dengan ceklis (termasuk opname belum dicek) + riwayat; ↓ Unduh Excel/PDF) | US-072, US-073, US-076 | T-159, T-160, T-163 |
+| O19b Cek stok opname (dialog owner: selisih per bahan + Rp, flag besar, Sesuai / Perlu ditindaklanjuti + catatan; tidak menahan) | US-072 | T-159 |
+| O20 Laporan Keuangan — tab Margin Menu (per outlet: harga, HPP per porsi, margin, food cost %, terjual, laba kotor; add-on per baris; HPP belum lengkap; target food cost; food cost per bulan; rincian resep; target food cost bawaan 35% ✎ diubah owner; ↓ Unduh Excel/PDF) | US-074, US-076 | T-161, T-163 |
 | O17 Dashboard — tab PO & Supplier, kartu di atas O15: Ringkasan PO (bulan), Pembayaran supplier (hutang per hari ini, termasuk angka KPI lama O15), PO ada selisih (tutup dengan catatan, owner saja) + dialog Catat pembayaran | US-058, US-059, US-061 | T-128, T-130 |
 
 ### Staff (web admin)
@@ -65,8 +71,9 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | S5c Open Bills setelah split sebagian (sisa di kartu, item lunas bertanda bagian, Sudah dibayar / Sisa, daftar bagian + "Batalkan…", "Bayar sisa", "Split lagi") | US-064, US-020 | T-137, T-138 |
 | S6 Reservasi & Meja (today) | US-024, US-026, US-027 | T-062, T-063, T-064, T-070 |
 | S6b Reservasi & Meja — meja terisi dari pesanan / open bill (bar teal "sejak HH:MM"), "Kosongkan meja" per baris + detail dengan alasan opsional, booking hari ini di meja terisi ditandai merah (FR9.11, PRD v0.25) | US-068, US-027 | T-149, T-153 |
-| S7 Stok & Pergerakan (Restock wajib "Harga beli per <satuan>" + total, harga tampil di riwayat; + tombol "+ Catat produksi" di header dan tipe Produksi; bahan setengah jadi berlabel "· setengah jadi"; menu terdampak "lewat <bahan setengah jadi>") | US-006, US-007, US-069 | T-020, T-022, T-069, T-150, T-156 |
-| S7b Stok — Catat produksi bahan setengah jadi (dibuka dari "+ Catat produksi" atau chip Produksi; jumlah batch, hasil, bahan baku terpakai, riwayat produksi/pakai) | US-006 | T-150 |
+| S7 Stok & Pergerakan (Restock wajib "Harga beli per <satuan>" + total, harga tampil di riwayat; + tombol "+ Catat produksi" di header dan tipe Produksi; bahan setengah jadi berlabel "· setengah jadi"; menu terdampak "lewat <bahan setengah jadi>"; tombol "☑ Stok opname" → S7c; nilai Rp waste/adjustment di riwayat hanya owner) | US-006, US-007, US-069, US-072, US-073 | T-020, T-022, T-069, T-150, T-156, T-159, T-160 |
+| S7b Stok — Catat produksi bahan setengah jadi (dibuka dari "+ Catat produksi" atau chip Produksi; jumlah batch, hasil, bahan baku terpakai, riwayat produksi/pakai; + tombol "☑ Stok opname") | US-006 | T-150, T-159 |
+| S7c Stok — Stok opname (staf & owner; sistem vs fisik per bahan, kosong = dilewati, selisih jadi adjustment "opname", bahan setengah jadi tidak bisa lebih; nilai Rp hanya owner; riwayat dengan status "Menunggu dicek owner" / "Dicek owner") | US-072, US-073 | T-159, T-160 |
 | S8 Shift Kasir & Blind Count | US-018, US-030 | T-039, T-040, T-070 |
 | S9 Absensi Saya (own history and selfies; no clock-in here) | US-053 | T-116, T-117, T-122 |
 | S10 Purchase Order outlet (staf: daftar PO outlet, buka PO, status bayar hanya baca) | US-057, US-060 | T-126, T-130 |
@@ -103,9 +110,10 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | M3b Bayar bagian dengan QRIS (mobile, bottom sheet sama dengan S5b) | US-064, US-035 | T-138 |
 | M4 Reservasi hari ini | US-026, US-027, US-035 | T-070, T-072 |
 | M4b Reservasi hari ini — kartu meja terisi di atas daftar dengan "Kosongkan meja", booking di meja terisi ditandai (sama dengan S6b) | US-068, US-035 | T-153 |
-| M5 Stok (bar "+ Catat produksi" di atas bar bawah "+ Catat pergerakan") | US-006, US-007, US-035 | T-069, T-072 |
+| M5 Stok (bar "☑ Stok opname" dan "+ Catat produksi" di atas bar bawah "+ Catat pergerakan") | US-006, US-007, US-035, US-072 | T-069, T-072, T-159 |
 | M5b Catat produksi (mobile, sama dengan S7b) | US-006, US-035 | T-150 |
 | M5c Catat pergerakan — Restock dengan harga beli wajib (mobile, form sama dengan S7) | US-069, US-006, US-035 | T-156 |
+| M5d Stok opname (mobile, sama dengan S7c; chip Belum dihitung, satu kartu per bahan) | US-072, US-035 | T-159 |
 | M6 Absensi Saya (own history) | US-035, US-053 | T-072, T-117 |
 
 ### Outlet attendance tablet
@@ -214,7 +222,7 @@ Every MVP story has at least one screen, except the backend-only stories marked 
 | US-028 | O7, C9 |
 | US-029 | C9, O7 |
 | US-030 | O9, S8 |
-| US-031 | O9, O15 |
+| US-031 | O9, O9b, O15 |
 | US-032 | O2, O2b, O9 |
 | US-033 | O2, O4, sidebars |
 | US-034 | S1, M2 |
@@ -246,6 +254,14 @@ Every MVP story has at least one screen, except the backend-only stories marked 
 | US-065 (Phase 3) | W1–W12 (reference) |
 | US-066 | C14, C15 |
 | US-069 | O6c, S7, M5c |
+| US-070 | O9, O9b, O9c |
+| US-071 | O9, O18 |
+| US-077 | O9, O9d, O18 |
+| US-072 | O19, O19b, S7, S7b, S7c, M5, M5d |
+| US-073 | O19, S7, S7c |
+| US-074 | O20, O2 |
+| US-075 | O18 |
+| US-076 | O9, O9b, O10, O18, O19, O20 |
 | US-044, US-045 (Phase 2) | Not drawn yet |
 | US-046–US-048 (Phase 3) | Not drawn yet |
 
@@ -280,6 +296,14 @@ Tasks that build a screen or a WhatsApp flow, and where to find them.
 | T-069 Stock screens | S7, M5 |
 | T-150 Prep items (bahan setengah jadi) | O6, O6b, S7, S7b, M5, M5b |
 | T-156 Stock cost (harga pokok, atur harga) | O6c, S7, M5c |
+| T-157 Expense categories and source of money | O9, O9b, O9c |
+| T-158 Supplier debt on cashflow + Posisi usaha | O9, O18 |
+| T-159 Stock value, stok opname (+ owner check), month close | O19, O19b, S7, S7b, S7c, M5, M5d, sidebar Laporan Keuangan |
+| T-160 Waste and stock differences in rupiah | O19, S7, S7c |
+| T-161 HPP, margin per menu, food cost | O20, O2 |
+| T-162 Laporan Laba Rugi | O18 |
+| T-163 Download financial reports (Excel/PDF) | O9, O9b, O10, O18, O19, O20 |
+| T-164 Cash and bank accounts | O9, O9d, O18 |
 | T-057 Tables and reservation rules | O8 |
 | T-062, T-063, T-064 Staff reservation board, walk-ins, no-show hold (Wave 6) | S6, M4 |
 | T-070 Reservation/table view and cashier shift | S6, S8, M4 |
@@ -319,6 +343,7 @@ Tasks that build a screen or a WhatsApp flow, and where to find them.
 - S6 / M4 add a **Selesai** action for seated reservations and walk-ins (US-026 "completed"; not drawn on the canvas, approved by the product owner on 2026-11-19) so the table is freed when the guests leave. The canvas should get the button in the next wireframe pass.
 - *(Superseded by page 07, PRD v0.20: the QR always opens the web chat and the QR target setting is gone.)* The table QR opens the Thinker web page `/t/<token>`, not WhatsApp directly (issue #44, PRD v0.18). From one printed QR the customer orders on the web (Q2–Q4, channel `web_table`) or continues in WhatsApp (W8, `whatsapp_table`). Web orders are always **paid first with the outlet's static QRIS**: the customer taps "Saya sudah bayar" (no screenshot) and staff confirm in S2/S4 against the merchant account; web orders never join the table's open bill and the page shows only the phone's own orders (no table bill, so no bill code). The owner picks web + WhatsApp, web only, or WhatsApp only on O8; while WhatsApp isn't connected the QR always goes to the web page. Online payment (#43) later replaces the static QRIS + staff confirmation.
 - Open bills can be **split per item** (issue #42, PRD v0.19): staff only (S5a, M3a); the table QR web page still shows no bill. PB1 per part is cumulative (PB1 on everything paid so far minus PB1 already paid), so the parts add up to the bill total; a paid part is undone only with a reason while the bill is open.
+- **Laporan Keuangan** (PRD v0.28, issues #129–#134): the owner sidebar item Laporan Cashflow is renamed Laporan Keuangan and opens four tabs: Cashflow (O9), Laba Rugi (O18), Nilai Stok (O19), Margin Menu (O20); no new sidebar lines. Cashflow stays cash-based; Laba Rugi uses HPP (stock used) instead of PO payments, so supplier payments for stock are never costs. Posisi usaha sits on O18 and is always as of today, including cash and bank balances (O9 card, O9d accounts with opening balances). Stok opname is a separate screen (S7c, M5d) open to staff, who never see rupiah; the owner checks staff counts afterwards (O19b) without blocking anything; tutup buku lives on O19, per business, in order, not reopenable.
 - A forgotten clock-out is flagged "perlu dikoreksi" 1 hour after closing time (default) without inventing a time; the owner checks selfies and corrects the record with a required reason (O14).
 
 ## Open points
