@@ -122,6 +122,7 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
   - Tab **Nilai Stok** di Laporan Keuangan (owner) menampilkan nilai stok hari ini, nilai stok akhir bulan (tercatat otomatis pukul 23.59 waktu outlet di hari terakhir bulan, tidak berubah lagi), nilai per outlet, bahan bernilai terbesar, dan bahan berstok yang belum ada harga.
   - Mutasi nilai stok per bulan: stok awal + pembelian + hasil produksi − bahan baku terpakai produksi − HPP − waste ± selisih stok ± perubahan harga oleh owner = stok akhir.
   - Owner dan staf bisa mencatat **stok opname** kapan saja dari layar Stok (desktop dan mobile): jumlah fisik per bahan dibandingkan dengan stok sistem; baris kosong dilewati; selisih langsung jadi adjustment "opname" dalam satu catatan opname; bahan setengah jadi tidak bisa dihitung lebih dari sistem (catat produksi dulu). Staf hanya melihat jumlah, owner juga melihat rupiahnya.
+  - Opname dari staf **dicek owner** (Sesuai / Perlu ditindaklanjuti + catatan) tanpa menahan apa pun: stok sudah berubah saat disimpan, tutup buku tetap bisa. Status cek tampil ke staf di riwayat opname.
   - **Tutup buku** per bisnis (semua outlet), hanya untuk bulan yang sudah lewat dan berurutan, tidak bisa dibuka lagi. Ceklis (opname tiap outlet di sekitar akhir bulan, bahan tanpa harga) hanya saran. Setelah ditutup: laba rugi dan nilai stok bulan itu Final; pengeluaran dan pembayaran PO bertanggal bulan itu ditolak; reversal entri bulan itu dicatat di tanggal hari ini.
   - Staf tidak bisa membuka Nilai Stok atau menutup buku, termasuk lewat API.
 - **Traceability:** FR4.19, FR4.20, FR3.17, FR3.18, AC4.18–AC4.20, AC3.20, AC3.21 · wireframe O19, S7, S7c, M5, M5d
@@ -145,7 +146,7 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
 - **Acceptance criteria:**
   - HPP periode = nilai movement penjualan − nilai pengembalian dari order batal, dengan harga pokok yang tersimpan. Food cost = HPP ÷ penjualan menu bersih (tanpa PB1, dikurangi refund).
   - Tab **Margin Menu** per outlet dan periode: harga jual, HPP per porsi (resep × harga pokok saat ini), margin per porsi, food cost %, porsi terjual, dan laba kotor perkiraan; add-on berbayar atau berbahan tampil sebagai baris sendiri; klik baris menampilkan resep dengan harga tiap bahan.
-  - Owner mengatur target food cost per bisnis (default 35%); menu di atas target ditandai. Menu dengan bahan tanpa harga tampil "HPP belum lengkap" dengan nama bahannya.
+  - Target food cost per bisnis: bawaan 35%, bisa diubah owner kapan saja (atau dikembalikan ke 35%); menu di atas target ditandai. Menu dengan bahan tanpa harga tampil "HPP belum lengkap" dengan nama bahannya.
   - Kartu pendapatan di dashboard owner menampilkan food cost periode.
 - **Traceability:** FR4.22, FR4.23, FR3.18, AC4.22, AC4.23, AC3.21 · wireframe O20, O2
 
@@ -617,7 +618,7 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
 - **Acceptance criteria:**
   - Setiap bisnis punya 9 kategori bawaan (Sewa, Gaji & upah, Listrik & air, Gas, Internet & pulsa, Perlengkapan, Perawatan & servis, Marketing, Lain-lain) dan kategori sistem **Setor PB1** (untuk menyetor PB1 ke kas daerah, bukan biaya).
   - Owner bisa menambah, mengganti nama, dan menonaktifkan kategori (tidak bisa dihapus); nama unik per bisnis; Setor PB1 tidak bisa diubah.
-  - Pengeluaran langsung baru wajib memilih kategori aktif dan sumber uang: tunai dari laci (shift buka; mengurangi kas seharusnya shift itu), tunai di luar laci, atau transfer. Pengeluaran lama tampil "Tanpa kategori"; pembayaran PO tampil "Pembelian stok (PO)".
+  - Pengeluaran langsung baru wajib memilih kategori aktif dan akun pembayar ("Dibayar dari"): laci dengan shift buka (mengurangi kas seharusnya shift itu), kas tunai outlet di luar laci, atau rekening bank (US-077). Pengeluaran lama tampil "Tanpa kategori"; pembayaran PO tampil "Pembelian stok (PO)".
   - Layar Pengeluaran punya filter kategori dan kartu pengeluaran per kategori; laporan cashflow bisa menampilkan pengeluaran per outlet atau per kategori.
 - **Traceability:** FR3.2, FR3.13, FR3.14, AC3.15, AC3.16 · wireframe O9, O9b, O9c
 
@@ -628,7 +629,7 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
 - **Fase/Prioritas:** MVP / P0
 - **Acceptance criteria:**
   - Laporan cashflow menampilkan strip **Di luar kas keluar**: hutang supplier (jumlah overdue dan jatuh tempo 7 hari) dan uang muka PO (barang dibayar belum diterima), per hari ini apa pun periodenya, dengan tautan ke tab PO & Supplier. Kas keluar tidak berubah.
-  - Kartu **Posisi usaha** di tab Laba Rugi: nilai stok + uang muka PO − hutang supplier − PB1 belum disetor = posisi bersih tanpa kas. Saldo kas dan bank tidak dilacak; uang di laci shift yang masih buka tampil sebagai info.
+  - Kartu **Posisi usaha** di tab Laba Rugi: kas & bank (US-077) + nilai stok + uang muka PO − hutang supplier − PB1 belum disetor = posisi bersih usaha.
   - Staf tidak melihat strip dan kartu ini, termasuk lewat API.
 - **Traceability:** FR3.11, FR3.16, AC3.17, AC3.19, AC3.21 · wireframe O9, O18
 
@@ -645,18 +646,32 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
   - Staf tidak bisa membuka laporan ini, termasuk lewat API.
 - **Traceability:** FR3.15, FR3.17, FR3.18, AC3.18, AC3.20, AC3.21 · wireframe O18
 
+### US-077 — Mencatat saldo kas dan rekening
+
+**Sebagai** owner, **saya ingin** tahu saldo uang di kasir/brankas tiap outlet dan di rekening bank, **sehingga** saya tahu uang yang benar-benar ada, bukan hanya arus masuk-keluar.
+
+- **Fase/Prioritas:** MVP / P1
+- **Acceptance criteria:**
+  - Tiap outlet punya akun Kas tunai (laci kasir + brankas; uang awal laci diambil dari sini); owner menambah rekening bank dan memilih outlet yang QRIS-nya masuk ke rekening itu.
+  - Owner mengisi saldo awal per akun dan tanggalnya; saldo awal hanya bisa diubah sebelum ada transaksi atau sebelum bulan ditutup.
+  - Saldo bergerak otomatis: tunai → kas outlet, QRIS → rekening QRIS outlet, refund/pengeluaran/bayar PO → akun "Dibayar dari", selisih hitung kas → kas outlet.
+  - **Pindah saldo** (mis. setor tunai ke bank) tidak mengubah kas bersih atau laba; **Sesuaikan saldo** ke saldo sebenarnya dengan alasan wajib, selisihnya tampil di laba rugi.
+  - Laporan cashflow menampilkan per akun: saldo awal periode, masuk, keluar, pindah, saldo akhir; Posisi usaha memakai saldo hari ini.
+  - Staf tidak melihat saldo, termasuk lewat API.
+- **Traceability:** FR3.20, FR3.14, FR3.16, AC3.23, AC3.16, AC3.19, AC3.21 · wireframe O9, O9d, O18
+
 ### US-076 — Mengunduh laporan keuangan
 
 **Sebagai** owner, **saya ingin** mengunduh laporan bulanan, **sehingga** bisa saya kirim ke akuntan, bank, atau untuk pajak.
 
 - **Fase/Prioritas:** MVP / P1
 - **Acceptance criteria:**
-  - Tombol **Unduh** di Cashflow, Laba Rugi, dan Nilai Stok (CSV atau PDF) serta di Pengeluaran dan Cash Count (CSV), mengikuti filter outlet dan periode di layar.
-  - CSV: judul kolom Bahasa Indonesia, rupiah angka bulat, tanggal zona outlet; angkanya sama dengan layar.
+  - Tombol **Unduh** di semua laporan keuangan (Cashflow, Pengeluaran, Cash Count, Laba Rugi, Nilai Stok, Margin Menu) dengan pilihan **Excel (.xlsx)** atau **PDF**, mengikuti filter outlet dan periode di layar.
+  - Excel: judul kolom Bahasa Indonesia, rupiah sebagai angka, tanggal zona outlet; angkanya sama dengan layar.
   - PDF A4: nama usaha, outlet, periode, status Sementara/Final, waktu unduh dan pengunduh.
   - Laporan bulan yang belum ditutup bertanda Sementara di file.
   - Staf tidak bisa mengunduh, termasuk lewat URL langsung.
-- **Traceability:** FR3.19, AC3.22 · wireframe O9, O9b, O10, O18, O19
+- **Traceability:** FR3.19, AC3.22 · wireframe O9, O9b, O10, O18, O19, O20
 
 ### US-033 — Menggunakan dashboard admin sesuai peran
 
@@ -1004,7 +1019,7 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
 |---|---|
 | FR1 Business, outlet, staff | US-001–US-004 |
 | FR2 Order intake (web chat, link outlet, QR meja) | US-008–US-015, US-034, US-042, US-062, US-063 |
-| FR3 Cashflow and owner finance | US-030–US-032, US-045, US-057–US-061, US-070–US-076 |
+| FR3 Cashflow and owner finance | US-030–US-032, US-045, US-057–US-061, US-070–US-077 |
 | FR4 Menu, stock, inventory | US-005–US-008, US-014, US-021, US-045, US-060, US-069, US-072–US-074 |
 | FR5 Staff attendance (MVP) and scheduling (Phase 3) | US-046, US-053–US-055 |
 | FR6 Web chat | US-009, US-015, US-023, US-025, US-036–US-037, US-042–US-045, US-052, US-066 |
