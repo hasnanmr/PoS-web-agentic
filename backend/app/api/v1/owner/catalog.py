@@ -169,7 +169,6 @@ class StockItemPatch(BaseModel):
     name: Name120 | None = None
     unit: Unit | None = None
     display_unit: DisplayUnit | None = None
-    kind: Literal["raw", "prep"] | None = None
 
 
 # Prep items (O6b, T-150) ---------------------------------------------------------------------
@@ -538,7 +537,7 @@ async def update_stock_item(
 ) -> Response:
     ctx = owner.actor()
     fields = body.model_dump(exclude_unset=True)
-    for required in ("name", "unit", "kind"):
+    for required in ("name", "unit"):
         if fields.get(required) is None:
             fields.pop(required, None)
     async with db.transaction(_pool(request), ctx) as conn:

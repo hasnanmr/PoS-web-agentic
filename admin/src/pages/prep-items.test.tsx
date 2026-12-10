@@ -1,7 +1,7 @@
 // T-150 bahan setengah jadi: O6b (Resep & Bahan tab), S7 labels, S7b / M5b Catat produksi.
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../lib/api'
 import type { OutletPrepItem, StockResponse } from '../lib/types'
 import { fakeApi, fakeSession } from '../test/fakes'
@@ -92,6 +92,96 @@ describe('S7 / S7b bahan setengah jadi', () => {
     expect(short).toHaveClass('text-danger')
     await userEvent.click(screen.getByRole('button', { name: 'Simpan produksi' }))
     expect(await screen.findByText('Stok heavy cream tidak cukup (butuh 900 ml, ada 450 ml)')).toBeInTheDocument()
+  })
+})
+
+describe('S7 / S7b review fixes (#140)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  function headerOf(post: unknown, n: number): string {
+    const calls = (post as { mock: { calls: unknown[][] } }).mock.calls
+      .filter((c) => c[0] === '/ops/outlets/o-dago/production-batches')
+    return (calls[n]?.[2] as Record<string, string>)['Idempotency-Key']
+  }
+
+  it('opens a clicked prep item on Waste with the item selected, so Simpan sends it', async () => {
+    const api = stockApi({ 'POST /ops/outlets/o-dago/stock-movements': { id: 'm1' } })
+    render(<WithSession session={fakeSession('staff', { api })}><StockPage /></WithSession>)
+    await userEvent.click(await screen.findByText('Whipped cream · setengah jadi', { selector: 'td' }))
+    expect(screen.getByRole('button', { name: 'Waste' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText('Bahan')).toHaveValue('whipped')
+    await userEvent.type(screen.getByLabelText('Jumlah & satuan'), '50')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan movement' }))
+    await waitFor(() => expect(api.calls).toContainEqual(['POST', '/ops/outlets/o-dago/stock-movements',
+      { type: 'waste', stock_item_id: 'whipped', quantity: '50', note: null }]))
+  })
+
+  it('shows "Pilih bahan" when Restock is chosen with a prep item selected', async () => {
+    render(<WithSession session={fakeSession('staff', { api: stockApi() })}><StockPage /></WithSession>)
+    await userEvent.click(await screen.findByText('Whipped cream · setengah jadi', { selector: 'td' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Restock' }))
+    expect(screen.getByLabelText('Bahan')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Simpan movement' })).toBeDisabled()
+  })
+
+  it('keeps the Idempotency-Key for a plain retry after a lost response and renews it on any edit', async () => {
+    const api = stockApi({
+      'POST /ops/outlets/o-dago/production-batches': {
+        production_batch_id: 'b1', produced: { stock_item_id: 'whipped', quantity: '500.000' }, used: [],
+      },
+    })
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiError(0, 'network_error', 'x'))
+    render(<WithSession session={fakeSession('staff', { api })}><StockPage /></WithSession>)
+    await screen.findByText('Heavy cream', { selector: 'td' })
+    await userEvent.click(screen.getByRole('button', { name: 'Produksi' }))
+    const save = await screen.findByRole('button', { name: 'Simpan produksi' })
+    await userEvent.click(save)
+    expect(await screen.findByText(/Produksi mungkin sudah tersimpan/)).toBeInTheDocument()
+
+    await userEvent.click(save)
+    await screen.findByText('Produksi disimpan: + 500 g whipped cream.')
+    expect(headerOf(api.post, 1)).toBe(headerOf(api.post, 0))
+
+    // After a save the key is new; editing the form renews it again.
+    await userEvent.type(screen.getByLabelText('Catatan'), 'Sore')
+    await userEvent.click(save)
+    await waitFor(() => expect(headerOf(api.post, 2)).toBeTruthy())
+    expect(headerOf(api.post, 2)).not.toBe(headerOf(api.post, 1))
+  })
+
+  it('renews the key when the batches change after a failed save', async () => {
+    const api = stockApi({
+      'POST /ops/outlets/o-dago/production-batches': new ApiError(0, 'network_error', 'x'),
+    })
+    render(<WithSession session={fakeSession('staff', { api })}><StockPage /></WithSession>)
+    await screen.findByText('Heavy cream', { selector: 'td' })
+    await userEvent.click(screen.getByRole('button', { name: 'Produksi' }))
+    const save = await screen.findByRole('button', { name: 'Simpan produksi' })
+    await userEvent.click(save)
+    await screen.findByText(/Produksi mungkin sudah tersimpan/)
+    const batches = screen.getByLabelText('Jumlah batch')
+    await userEvent.clear(batches)
+    await userEvent.type(batches, '2')
+    await userEvent.click(save)
+    await waitFor(() => expect(headerOf(api.post, 1)).toBeTruthy())
+    expect(headerOf(api.post, 1)).not.toBe(headerOf(api.post, 0))
+  })
+
+  it('keeps the S7 title "Stok Bahan" on desktop; only a phone swaps it to "Catat produksi"', async () => {
+    render(<WithSession session={fakeSession('staff', { api: stockApi() })}><StockPage /></WithSession>)
+    await screen.findByText('Heavy cream', { selector: 'td' })
+    await userEvent.click(screen.getAllByRole('button', { name: '+ Catat produksi' })[0])
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Stok Bahan')
+  })
+
+  it('swaps the title to "Catat produksi" below md (M5b)', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('max-width'), media: query }))
+    render(<WithSession session={fakeSession('staff', { api: stockApi() })}><StockPage /></WithSession>)
+    await screen.findByText('Heavy cream', { selector: 'td' })
+    await userEvent.click(screen.getAllByRole('button', { name: '+ Catat produksi' })[0])
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Catat produksi')
+    await userEvent.click(screen.getByRole('button', { name: '← Kembali ke stok' }))
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Stok Bahan')
   })
 })
 

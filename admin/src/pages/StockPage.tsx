@@ -7,7 +7,7 @@
 // Stock is never edited directly: only through append-only movements.
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useSession } from '../app/session'
-import { errorMessage } from '../lib/api'
+import { ApiError, errorMessage } from '../lib/api'
 import { displayFactor, formatDelta, formatQty, formatTime, itemLabel } from '../lib/format'
 import type { Movement, OutletPrepItem, StockResponse, StockRow } from '../lib/types'
 import { newKey } from '../lib/newKey'
@@ -55,6 +55,9 @@ function affectedText(row: StockRow): string {
 
 interface MovementPage { items: Movement[]; next_cursor: number | null }
 
+/** Below md (M5 / M5b) the form takes over the screen; on desktop (S7) it stays at the side. */
+const isPhone = () => typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 767px)').matches
+
 export default function StockPage() {
   const { api, outlet, me } = useSession()
   const outletId = outlet?.id ?? ''
@@ -86,7 +89,8 @@ export default function StockPage() {
   const [mobileForm, setMobileForm] = useState(false)
   function openPanel(type: PanelType) {
     setPanel(type)
-    setMobileForm(true)
+    // Only a phone swaps the title to "Catat produksi"; S7 keeps "Stok Bahan" (#140).
+    if (isPhone()) setMobileForm(true)
     formRef.current?.scrollIntoView?.({ behavior: 'smooth' })
   }
 
@@ -177,7 +181,11 @@ export default function StockPage() {
                 <tbody>
                   {items.map((i) => (
                     <tr key={i.stock_item_id} className="cursor-pointer border-t border-border hover:bg-page"
-                      onClick={() => setPreselect(i.stock_item_id)}>
+                      onClick={() => {
+                        setPreselect(i.stock_item_id)
+                        // Restock leaves prep items out, so a prep row opens on Waste instead (#140).
+                        if (i.kind === 'prep' && panel === 'restock') setPanel('waste')
+                      }}>
                       <td className="py-2.5">{itemLabel(i)}</td>
                       <td className="py-2.5">{formatQty(i.on_hand, i.unit, i.display_unit)}</td>
                       <td className="py-2.5 text-text-muted">{formatQty(i.low_threshold, i.unit, i.display_unit)}</td>
@@ -294,21 +302,31 @@ function StockForm({ items, preselect, type, onType, onSaved }: {
       </div>
     </div>
   )
-  if (type === 'production') return <ProductionForm chips={chips} onSaved={onSaved} />
+  if (type === 'production') return <ProductionForm chips={chips} preselect={preselect} onSaved={onSaved} />
   return <MovementForm chips={chips} type={type} items={items} preselect={preselect} onSaved={onSaved} />
 }
 
 /** S7b / M5b: batches of a prep item; raw items used are recomputed as the number changes. */
-function ProductionForm({ chips, onSaved }: { chips: ReactNode; onSaved: () => Promise<void> }) {
+function ProductionForm({ chips, preselect, onSaved }: {
+  chips: ReactNode
+  preselect?: string
+  onSaved: () => Promise<void>
+}) {
   const { api, outlet } = useSession()
   const outletId = outlet?.id ?? ''
   const prepItems = useLoad(() => api.get<OutletPrepItem[]>(`/ops/outlets/${outletId}/prep-items`), `prep-${outletId}`)
-  const [itemId, setItemId] = useState('')
+  const [itemId, setItemId] = useState(preselect ?? '')
   const [batches, setBatches] = useState('1')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string }>()
+  // One key per production as typed: an unchanged retry after a lost response is deduplicated by
+  // the server, while any edit is a new production with a new key (#140).
   const [key, setKey] = useState(newKey)
+  function edit(apply: () => void) {
+    apply()
+    setKey(newKey())
+  }
   const list = prepItems.data ?? []
   const item = list.find((p) => p.stock_item_id === itemId) ?? list[0]
   const count = Number(batches.replace(',', '.'))
@@ -331,7 +349,14 @@ function ProductionForm({ chips, onSaved }: { chips: ReactNode; onSaved: () => P
       setMessage({ tone: 'success', text: `Produksi disimpan: + ${formatQty(Number(item.batch_yield) * count, item.unit, item.display_unit)} ${item.name.toLowerCase()}.` })
       await Promise.all([onSaved(), prepItems.reload()])
     } catch (e) {
-      setMessage({ tone: 'danger', text: errorMessage(e) })
+      if (e instanceof ApiError && e.status === 0) {
+        // No answer: the server may have saved it. Keep the key (a plain retry is safe) and say so.
+        setMessage({ tone: 'danger', text: 'Koneksi terputus. Produksi mungkin sudah tersimpan — cek Riwayat movement sebelum menyimpan lagi.' })
+        await Promise.all([onSaved(), prepItems.reload()]).catch(() => undefined)
+      } else {
+        if (e instanceof ApiError && e.code === 'idempotency_key_reused') setKey(newKey())
+        setMessage({ tone: 'danger', text: errorMessage(e) })
+      }
     } finally {
       setBusy(false)
     }
@@ -351,7 +376,7 @@ function ProductionForm({ chips, onSaved }: { chips: ReactNode; onSaved: () => P
             <Field label="Bahan setengah jadi" htmlFor="prod-item">
               <div className="flex items-center gap-2">
                 <Select id="prod-item" className="min-w-0 flex-1" value={item.stock_item_id}
-                  onChange={(e) => { setItemId(e.target.value); setMessage(undefined) }}>
+                  onChange={(e) => { edit(() => setItemId(e.target.value)); setMessage(undefined) }}>
                   {list.map((p) => <option key={p.stock_item_id} value={p.stock_item_id}>{p.name}</option>)}
                 </Select>
                 <span className="shrink-0 text-[12px] text-text-muted">(1 batch = {formatQty(item.batch_yield, item.unit, item.display_unit)})</span>
@@ -360,7 +385,7 @@ function ProductionForm({ chips, onSaved }: { chips: ReactNode; onSaved: () => P
             <Field label="Jumlah batch" htmlFor="prod-batches">
               <div className="flex items-center gap-2">
                 <TextInput id="prod-batches" inputMode="decimal" className="w-20" value={batches}
-                  onChange={(e) => setBatches(e.target.value.replace(/[^\d.,]/g, ''))} />
+                  onChange={(e) => edit(() => setBatches(e.target.value.replace(/[^\d.,]/g, '')))} />
                 <span>batch</span>
                 {valid && (
                   <span className="text-[12px]">→ + {formatQty(Number(item.batch_yield) * count, item.unit, item.display_unit)} {item.name.toLowerCase()}</span>
@@ -383,7 +408,7 @@ function ProductionForm({ chips, onSaved }: { chips: ReactNode; onSaved: () => P
               </ul>
             </div>
             <Field label="Catatan" htmlFor="prod-note">
-              <TextInput id="prod-note" placeholder="Kocok pagi" value={note} onChange={(e) => setNote(e.target.value)} />
+              <TextInput id="prod-note" placeholder="Kocok pagi" value={note} onChange={(e) => edit(() => setNote(e.target.value))} />
             </Field>
           </>
         )}
@@ -417,7 +442,8 @@ function MovementForm({ chips, type, items, preselect, onSaved }: {
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (!item || !outlet) return
+    if (!outlet) return
+    if (!item) return setMessage({ tone: 'danger', text: 'Pilih bahan dulu.' })
     const typed = Number(amount.replace(',', '.'))
     if (!Number.isFinite(typed) || typed <= 0) return setMessage({ tone: 'danger', text: 'Isi jumlah lebih dari 0.' })
     const base = Math.round(typed * displayFactor(item.display_unit) * 1000) / 1000
@@ -446,7 +472,7 @@ function MovementForm({ chips, type, items, preselect, onSaved }: {
       <form onSubmit={submit} noValidate>
         {chips}
         <Field label="Bahan" htmlFor="move-item">
-          <Select id="move-item" value={itemId} onChange={(e) => setItemId(e.target.value)}>
+          <Select id="move-item" value={item ? itemId : ''} onChange={(e) => setItemId(e.target.value)}>
             <option value="">Pilih bahan</option>
             {choices.map((i) => <option key={i.stock_item_id} value={i.stock_item_id}>{itemLabel(i)}</option>)}
           </Select>

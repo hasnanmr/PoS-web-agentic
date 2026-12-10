@@ -598,7 +598,11 @@ async def _stock_item_usage(conn: AsyncConnection, item_id: UUID) -> dict[str, b
         select exists (select 1 from app.recipe_items where stock_item_id = %(i)s),
                exists (select 1 from app.stock_movements where stock_item_id = %(i)s),
                exists (select 1 from app.purchase_order_lines where stock_item_id = %(i)s),
-               exists (select 1 from app.prep_recipe_items where stock_item_id = %(i)s),
+               -- An archived prep item's batch recipe no longer counts (#140): no screen can
+               -- clear it, so it must not lock or block the raw items it lists.
+               exists (select 1 from app.prep_recipe_items r
+                       join app.stock_items p on p.id = r.prep_item_id and p.is_active
+                       where r.stock_item_id = %(i)s),
                exists (select 1 from app.prep_recipe_items where prep_item_id = %(i)s)
         """,
         {"i": item_id},
@@ -620,8 +624,7 @@ async def update_stock_item(
         return
     async with conn.transaction():
         cur = await conn.execute(
-            "select unit::text, kind::text from app.stock_items"
-            " where id = %s and is_active for update",
+            "select unit::text from app.stock_items where id = %s and is_active for update",
             (item_id,),
         )
         row = await cur.fetchone()
@@ -635,17 +638,6 @@ async def update_stock_item(
                     "the base unit cannot change once the ingredient has stock, recipes or POs",
                 )
             fields.setdefault("display_unit", None)
-        if "kind" in fields and fields["kind"] == row[1]:
-            fields.pop("kind")
-        if "kind" in fields:
-            # T-150: a raw item's history or a recipe line would change meaning (FR4.12).
-            if any((await _stock_item_usage(conn, item_id)).values()):
-                raise ConflictError(
-                    "stock_item_kind_locked",
-                    "the kind cannot change once the ingredient has stock, recipes or POs",
-                )
-            if fields["kind"] == "raw":
-                fields["batch_yield"] = None
         if not fields:
             return
         assignments = ", ".join(f"{f} = %s" for f in fields)
