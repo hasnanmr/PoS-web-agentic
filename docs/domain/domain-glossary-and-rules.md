@@ -31,6 +31,13 @@ Decisions recorded from the product owner on 2026-11-17:
 | Pergerakan stok | `stock_movement` | Append-only change to stock: sale, sale reversal, restock, waste, adjustment, production, production use. Stock level = sum of movements. |
 | Harga pokok | `outlet_stock.avg_unit_cost`, `stock_movements.unit_cost` | Cost of one base unit of a stock item at an outlet, a moving average (PRD v0.27, FR4.15). `null` = belum ada harga. Each movement stores the unit cost it used. Owner only. |
 | Atur harga (saldo awal) | `stock_cost_change` | Owner sets an item's cost at an outlet by hand, any time and as often as needed (FR4.17): the first cost for existing stock or a new one when prices change. Append-only, with old and new cost. |
+| Nilai stok | derived, `stock_value_snapshot` | On hand × harga pokok per item per outlet, rounded per item (PRD v0.28, FR4.19). Month-end values are snapshots taken at 23.59 outlet-local on the last day. Uncosted items are left out and flagged. Owner only. |
+| Stok opname | `stock_count` + `stock_count_line` | A physical count at an outlet by owner or staff (FR4.20). Filled lines only; each difference posts one `adjustment` movement linked to the count. Append-only. |
+| Tutup buku | `month_close` | The owner locking a past month for the whole business (FR3.17). In order, never reopened. |
+| HPP | derived | Cost of goods sold: value of `sale` − `sale_reversal` movements in a period at their stored `unit_cost` (FR4.22). **Food cost** = HPP ÷ net menu sales (excl. PB1, minus menu refunds). |
+| Laba kotor / laba bersih | derived | Revenue − HPP; then − operating costs (expenses by category, not Setor PB1) − other PO purchases − waste and stock differences ± cash differences (FR3.15). Not cash-based; the cashflow report is. |
+| Posisi usaha | derived | Stock value + PO prepayments − supplier debt − PB1 not yet paid, as of today, without cash (FR3.16). |
+| Kategori pengeluaran | `expense_category` | Group of a direct expense: 9 defaults, owner-defined, and the system category **Setor PB1** (PB1 paid to the tax office; cash out, not a cost) (FR3.13). Deactivated, never deleted. |
 | Sold out / habis | derived | A product is unavailable at an outlet when any ingredient is below one portion. |
 | Order | `order` | One order from a channel. Has an order status and a separate payment status. |
 | Kanal | `order_channel` | `web_online`, `web_table`, `counter` (MVP); `whatsapp_online`, `whatsapp_table` reserved for Phase 3. |
@@ -105,6 +112,9 @@ Enum values are lower snake case in the database and API; UI labels are Bahasa I
 | `stock_item_kind` (T-150) | `raw`, `prep` | Bahan baku / bahan setengah jadi. Locked once the item has movements or is in a recipe. |
 | `stock_movement_type` | `sale`, `sale_reversal`, `restock`, `waste`, `adjustment`, `production`, `production_use` (T-150) | Signed quantity. `adjustment` can be + or −. `production` (+, prep items only) and `production_use` (−, raw only) always carry a `production_batch_id`. UI labels: produksi, pakai. |
 | `ledger_entry_type` | `revenue`, `pb1`, `delivery_fee`, `refund`, `expense`, `cash_shortage`, `cash_surplus`, `reversal` | Signed amount (+ cash in, − cash out). |
+| `expense_category_kind` (T-157) | `default`, `system`, `custom` | `system` = Setor PB1, locked. |
+| `expense_method` (T-157) | `cash_drawer`, `cash_outside`, `transfer` | Where a direct expense's money came from. UI: Tunai dari laci, Tunai di luar laci, Transfer. `cash_drawer` needs an open shift and lowers its expected cash. |
+| `month_close_status` (derived, T-162) | `provisional`, `final` | UI: Sementara, Final. Final when every month in the range is closed. |
 | `po_payment_term` (T-125) | `pay_later`, `pay_in_advance` | Fixed when the PO is created. |
 | `po_status` (T-125) | `open`, `difference_found`, `closed`, `cancelled` | `open` until goods are checked; `difference_found` while a line is short; `closed` by staff when every line matches, or only by the owner with a note; `cancelled` only with no payment and no goods. |
 | `po_payment_status` (T-125) | `unpaid`, `partially_paid`, `paid` | From payments; never above the PO total. Overdue = a closed pay-later PO (its payment reminder is showing, FR3.7), not fully paid, past the due date (outlet time zone); an open PO past its due date is not overdue yet. |
@@ -153,6 +163,16 @@ Rules:
 - Low-stock warning when stock < the item's per-outlet threshold (FR4.3).
 - Prep items (FR4.12–FR4.14): a batch recipe uses raw ingredients only (one level). A production deducts every raw ingredient and adds the prep item in one transaction with row locks; if any raw ingredient is short, nothing is written (`insufficient_stock`). Orders deduct the prep item itself, never its raw ingredients, and sold out uses the prep item's stock. A prep item's stock only increases through a production (which deducts the raw ingredients) or a `sale_reversal` of an order; restock, PO lines and upward adjustments are refused for prep items. Changing a batch recipe affects later productions only.
 - Every movement records actor and time; movements are append-only.
+- Stock count (PRD v0.28, FR4.20): differences are taken against the stock at save time, in one transaction with row locks; empty lines are skipped (never 0); a prep item counted above the system is refused (`prep_count_above_system`); a matching line records the item as counted with no movement. Staff never see rupiah values.
+- Valuation (FR4.19–FR4.22): every value uses the movement's stored `unit_cost` (never today's cost), so past months don't change; month-end snapshots never change. Value movement summary: opening + purchases + production in − production use − HPP − waste ± adjustments ± owner cost changes (`on_hand_at_change × (new − old)`) = closing, with a rounding line.
+- Margin per menu (FR4.23) is a current estimate: recipe × today's `avg_unit_cost`, rounded to rupiah; HPP in reports uses stored movement costs instead.
+
+## 6a. Profit, month close, and expense categories (PRD v0.28)
+
+- Laba rugi (FR3.15) by date: revenue by payment date (as the cashflow report), HPP by movement time, operating costs by expense `business_date`, free-text PO lines by receipt date, waste/differences by movement time, cash differences by shift closing date — all outlet-local.
+- Supplier payments for stock items are never costs (stock enters the profit through HPP). Setor PB1 is cash out but never a cost and lowers PB1 belum disetor.
+- Month close (FR3.17): per tenant, only months that have ended in every outlet zone, in order, never reopened. After closing: expenses and PO payments dated in that month → `month_closed`; reversals of its entries are dated today.
+- New direct expenses need an active category and a method; old ones are "Tanpa kategori". Reversals copy the category.
 
 ## 7. Cash and shifts
 

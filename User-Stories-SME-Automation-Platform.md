@@ -113,6 +113,42 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
   - Staf tidak melihat harga pokok, hanya mengisi harga beli saat restock.
 - **Traceability:** FR4.15–FR4.18, AC4.13–AC4.17 · wireframe O6c, S7, M5c
 
+### US-072 — Mengetahui nilai stok, stok opname, dan tutup buku bulanan
+
+**Sebagai** owner, **saya ingin** tahu berapa uang yang tertahan di stok, mencocokkan stok dengan hitungan fisik, dan mengunci angka tiap akhir bulan, **sehingga** laba dan nilai stok bisa dipercaya.
+
+- **Fase/Prioritas:** MVP / P1
+- **Acceptance criteria:**
+  - Tab **Nilai Stok** di Laporan Keuangan (owner) menampilkan nilai stok hari ini, nilai stok akhir bulan (tercatat otomatis pukul 23.59 waktu outlet di hari terakhir bulan, tidak berubah lagi), nilai per outlet, bahan bernilai terbesar, dan bahan berstok yang belum ada harga.
+  - Mutasi nilai stok per bulan: stok awal + pembelian + hasil produksi − bahan baku terpakai produksi − HPP − waste ± selisih stok ± perubahan harga oleh owner = stok akhir.
+  - Owner dan staf bisa mencatat **stok opname** kapan saja dari layar Stok (desktop dan mobile): jumlah fisik per bahan dibandingkan dengan stok sistem; baris kosong dilewati; selisih langsung jadi adjustment "opname" dalam satu catatan opname; bahan setengah jadi tidak bisa dihitung lebih dari sistem (catat produksi dulu). Staf hanya melihat jumlah, owner juga melihat rupiahnya.
+  - **Tutup buku** per bisnis (semua outlet), hanya untuk bulan yang sudah lewat dan berurutan, tidak bisa dibuka lagi. Ceklis (opname tiap outlet di sekitar akhir bulan, bahan tanpa harga) hanya saran. Setelah ditutup: laba rugi dan nilai stok bulan itu Final; pengeluaran dan pembayaran PO bertanggal bulan itu ditolak; reversal entri bulan itu dicatat di tanggal hari ini.
+  - Staf tidak bisa membuka Nilai Stok atau menutup buku, termasuk lewat API.
+- **Traceability:** FR4.19, FR4.20, FR3.17, FR3.18, AC4.18–AC4.20, AC3.20, AC3.21 · wireframe O19, S7, S7c, M5, M5d
+
+### US-073 — Melihat waste dan selisih opname dalam rupiah
+
+**Sebagai** owner, **saya ingin** melihat berapa rupiah yang hilang karena waste dan selisih stok, per bahan, outlet, dan staf, **sehingga** saya tahu di mana kebocoran terjadi.
+
+- **Fase/Prioritas:** MVP / P1
+- **Acceptance criteria:**
+  - Waste dan adjustment (termasuk opname) dinilai dengan harga pokok yang tersimpan di movement-nya.
+  - Riwayat movement di layar Stok menampilkan nilai rupiah per movement hanya untuk owner; staf hanya melihat jumlah.
+  - Tab Nilai Stok menampilkan waste dan selisih opname per bulan per bahan, per outlet, dan per staf pencatat, beserta totalnya; selisih positif mengurangi total.
+- **Traceability:** FR4.21, AC4.20, AC4.21 · wireframe O19, S7, S7c
+
+### US-074 — Mengetahui HPP, margin per menu, dan food cost
+
+**Sebagai** owner, **saya ingin** tahu berapa modal bahan setiap menu dan berapa persen omzet habis untuk bahan, **sehingga** saya bisa menentukan harga dan menu yang menguntungkan.
+
+- **Fase/Prioritas:** MVP / P1
+- **Acceptance criteria:**
+  - HPP periode = nilai movement penjualan − nilai pengembalian dari order batal, dengan harga pokok yang tersimpan. Food cost = HPP ÷ penjualan menu bersih (tanpa PB1, dikurangi refund).
+  - Tab **Margin Menu** per outlet dan periode: harga jual, HPP per porsi (resep × harga pokok saat ini), margin per porsi, food cost %, porsi terjual, dan laba kotor perkiraan; add-on berbayar atau berbahan tampil sebagai baris sendiri; klik baris menampilkan resep dengan harga tiap bahan.
+  - Owner mengatur target food cost per bisnis (default 35%); menu di atas target ditandai. Menu dengan bahan tanpa harga tampil "HPP belum lengkap" dengan nama bahannya.
+  - Kartu pendapatan di dashboard owner menampilkan food cost periode.
+- **Traceability:** FR4.22, FR4.23, FR3.18, AC4.22, AC4.23, AC3.21 · wireframe O20, O2
+
 ### US-008 — Memulai tenant dengan sample menu
 
 **Sebagai** owner baru, **saya ingin** langsung mendapat sample menu yang tampil di web chat, **sehingga** saya dapat mencoba alur produk sebelum memasukkan menu asli.
@@ -482,7 +518,7 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
 - **Fase/Prioritas:** MVP / P0
 - **Acceptance criteria:**
   - Layar Pengeluaran hanya untuk pengeluaran langsung; pembelian ke supplier lewat PO ada di tab **PO & Supplier** pada Dashboard (US-057–US-061).
-  - Owner dapat memasukkan nominal, deskripsi, tanggal, dan outlet.
+  - Owner dapat memasukkan nominal, deskripsi, tanggal, outlet, kategori, dan sumber uang (US-070).
   - Sistem membuat ledger entry dengan identitas owner.
   - Staff tidak dapat membuka atau menggunakan layar expense.
 - **Traceability:** FR3.2, AC3.3
@@ -572,6 +608,42 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
   - Tab itu memiliki laporan **Ringkasan PO** per outlet dan bulan (menurut tanggal PO dibuka): jumlah dan nilai PO yang dibuka vs ditutup, barang belum datang / sebagian / sudah datang, dan pembayaran belum dibayar / sebagian / lunas, dipisah bayar mundur dan bayar di muka; setiap angka membuka daftar PO yang sesuai.
   - Staf tidak melihat kartu dan laporan ini, termasuk lewat API langsung.
 - **Traceability:** FR3.10, FR3.11, FR3.12, FR7.2, AC3.12, AC3.13, AC3.14
+
+### US-070 — Mengelompokkan pengeluaran per kategori
+
+**Sebagai** owner, **saya ingin** setiap pengeluaran langsung punya kategori dan sumber uangnya, **sehingga** saya tahu uang habis untuk apa dan laporan laba rugi bisa disusun.
+
+- **Fase/Prioritas:** MVP / P1
+- **Acceptance criteria:**
+  - Setiap bisnis punya 9 kategori bawaan (Sewa, Gaji & upah, Listrik & air, Gas, Internet & pulsa, Perlengkapan, Perawatan & servis, Marketing, Lain-lain) dan kategori sistem **Setor PB1** (untuk menyetor PB1 ke kas daerah, bukan biaya).
+  - Owner bisa menambah, mengganti nama, dan menonaktifkan kategori (tidak bisa dihapus); nama unik per bisnis; Setor PB1 tidak bisa diubah.
+  - Pengeluaran langsung baru wajib memilih kategori aktif dan sumber uang: tunai dari laci (shift buka; mengurangi kas seharusnya shift itu), tunai di luar laci, atau transfer. Pengeluaran lama tampil "Tanpa kategori"; pembayaran PO tampil "Pembelian stok (PO)".
+  - Layar Pengeluaran punya filter kategori dan kartu pengeluaran per kategori; laporan cashflow bisa menampilkan pengeluaran per outlet atau per kategori.
+- **Traceability:** FR3.2, FR3.13, FR3.14, AC3.15, AC3.16 · wireframe O9, O9b, O9c
+
+### US-071 — Melihat hutang supplier, uang muka PO, dan posisi usaha
+
+**Sebagai** owner, **saya ingin** melihat hutang supplier dan uang muka PO di laporan cashflow, serta posisi usaha hari ini, **sehingga** saya tahu kewajiban dan aset di luar kas.
+
+- **Fase/Prioritas:** MVP / P0
+- **Acceptance criteria:**
+  - Laporan cashflow menampilkan strip **Di luar kas keluar**: hutang supplier (jumlah overdue dan jatuh tempo 7 hari) dan uang muka PO (barang dibayar belum diterima), per hari ini apa pun periodenya, dengan tautan ke tab PO & Supplier. Kas keluar tidak berubah.
+  - Kartu **Posisi usaha** di tab Laba Rugi: nilai stok + uang muka PO − hutang supplier − PB1 belum disetor = posisi bersih tanpa kas. Saldo kas dan bank tidak dilacak; uang di laci shift yang masih buka tampil sebagai info.
+  - Staf tidak melihat strip dan kartu ini, termasuk lewat API.
+- **Traceability:** FR3.11, FR3.16, AC3.17, AC3.19, AC3.21 · wireframe O9, O18
+
+### US-075 — Melihat laporan laba rugi
+
+**Sebagai** owner, **saya ingin** laporan laba rugi terpisah dari cashflow, **sehingga** saya tahu usaha saya untung atau rugi, bukan hanya uang masuk dan keluar.
+
+- **Fase/Prioritas:** MVP / P1
+- **Acceptance criteria:**
+  - Tab **Laba Rugi** di Laporan Keuangan per outlet atau semua outlet, per bulan atau rentang (maks. 1 tahun), dengan perbandingan periode sebelumnya.
+  - Pendapatan (penjualan menu tanpa PB1 − refund menu + ongkir) − HPP = laba kotor; − biaya operasional per kategori (tanpa Setor PB1) − pembelian lain lewat PO (baris PO tanpa bahan, saat diterima) − waste dan selisih stok ± selisih kas = laba bersih, masing-masing dengan margin.
+  - Pembayaran PO untuk bahan bukan biaya (bahan masuk lewat HPP saat terpakai); PB1 bukan pendapatan. Laporan cashflow tetap berbasis kas dan tidak berubah.
+  - Periode bertanda **Sementara** sampai semua bulannya ditutup buku, lalu **Final**.
+  - Staf tidak bisa membuka laporan ini, termasuk lewat API.
+- **Traceability:** FR3.15, FR3.17, FR3.18, AC3.18, AC3.20, AC3.21 · wireframe O18
 
 ### US-033 — Menggunakan dashboard admin sesuai peran
 
@@ -919,8 +991,8 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
 |---|---|
 | FR1 Business, outlet, staff | US-001–US-004 |
 | FR2 Order intake (web chat, link outlet, QR meja) | US-008–US-015, US-034, US-042, US-062, US-063 |
-| FR3 Cashflow | US-030–US-032, US-045, US-057–US-061 |
-| FR4 Menu, stock, inventory | US-005–US-008, US-014, US-021, US-045, US-060, US-069 |
+| FR3 Cashflow and owner finance | US-030–US-032, US-045, US-057–US-061, US-070–US-075 |
+| FR4 Menu, stock, inventory | US-005–US-008, US-014, US-021, US-045, US-060, US-069, US-072–US-074 |
 | FR5 Staff attendance (MVP) and scheduling (Phase 3) | US-046, US-053–US-055 |
 | FR6 Web chat | US-009, US-015, US-023, US-025, US-036–US-037, US-042–US-045, US-052, US-066 |
 | FR7 Admin web app | US-003, US-033–US-035, US-056 |
