@@ -108,7 +108,8 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
 - **Acceptance criteria:**
   - Harga pokok = rata-rata bergerak per bahan per outlet. PO yang diterima memakai harga satuan baris PO; restock manual wajib diisi harga beli > Rp 0 (owner dan staf); produksi bahan setengah jadi memakai total harga bahan baku terpakai ÷ hasil.
   - Penjualan, waste, adjustment turun, dan bahan baku terpakai produksi dinilai dengan harga pokok saat itu; order yang batal mengembalikan stok dengan harga saat terjual. Setiap movement menyimpan harganya sehingga angka bulan lalu tidak berubah.
-  - Bahan yang punya stok tapi belum punya harga ditandai "Belum ada harga" dan tidak dihitung di total; owner bisa mengisi saldo awal sekali per bahan per outlet di tab Harga bahan.
+  - Bahan yang punya stok tapi belum punya harga ditandai "Belum ada harga" dan tidak dihitung di total.
+  - Owner bisa mengatur harga bahan kapan saja di tab Harga bahan (harga awal atau saat harga berubah); setiap perubahan dicatat, movement yang sudah lewat tidak berubah. Harga boleh pakai desimal (maks. 2), opsional.
   - Staf tidak melihat harga pokok, hanya mengisi harga beli saat restock.
 - **Traceability:** FR4.15–FR4.18, AC4.13–AC4.17 · wireframe O6c, S7, M5c
 

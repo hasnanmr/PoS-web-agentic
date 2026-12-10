@@ -35,7 +35,7 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | O5 Menu, Add-on & Harga Outlet (+ catatan: placeholder form grup add-on, item tanpa grup, data contoh outlet demo) | US-002, US-005, US-008 | T-016, T-017, T-018, T-051, T-066 |
 | O6 Resep & Bahan (tabs Resep menu · Bahan setengah jadi · Daftar bahan · Harga bahan · Threshold per outlet; picker labels prep items "· setengah jadi") | US-006, US-007 | T-019, T-021, T-022, T-066, T-150 |
 | O6b Resep & Bahan — tab Bahan setengah jadi (resep 1 batch dari bahan baku, hasil per batch, dipakai di menu, simulasi produksi per outlet) | US-006 | T-150 |
-| O6c Resep & Bahan — tab Harga bahan (owner; per outlet: stok, harga pokok rata-rata per kg/L/pcs, sumber harga terakhir, "Belum ada harga" + input saldo awal, "Simpan saldo awal") | US-069 | T-156 |
+| O6c Resep & Bahan — tab Harga bahan (owner; per outlet: stok, harga pokok rata-rata per kg/L/pcs, sumber harga terakhir, "Belum ada harga", ✎ Ubah / isi harga kapan saja, "Simpan harga") | US-069 | T-156 |
 | O7 Rekomendasi (owner's picks & tags) | US-028, US-029 | T-073, T-074 |
 | O8 Meja & Aturan Reservasi (+ table QR: unduh / ganti token; link outlet & QR from page 07; the "tujuan QR" choice is removed) | US-013, US-022, US-063 | T-054, T-057, T-136, T-147 |
 | O9 Laporan Cashflow & Pengeluaran (biaya saja; PO tidak lagi di sini) | US-030, US-031, US-032 | T-041, T-042, T-043 |
@@ -279,7 +279,7 @@ Tasks that build a screen or a WhatsApp flow, and where to find them.
 | T-138 Split bill per item (admin UI) | S5, S5a, S5b, S5c, M3, M3a, M3b |
 | T-069 Stock screens | S7, M5 |
 | T-150 Prep items (bahan setengah jadi) | O6, O6b, S7, S7b, M5, M5b |
-| T-156 Stock cost (harga pokok, saldo awal) | O6c, S7, M5c |
+| T-156 Stock cost (harga pokok, atur harga) | O6c, S7, M5c |
 | T-057 Tables and reservation rules | O8 |
 | T-062, T-063, T-064 Staff reservation board, walk-ins, no-show hold (Wave 6) | S6, M4 |
 | T-070 Reservation/table view and cashier shift | S6, S8, M4 |
