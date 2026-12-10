@@ -26,6 +26,14 @@ from app.core.audit import record_audit
 from app.core.errors import ConflictError, NotFoundError, ValidationFailedError
 
 MILLI = Decimal("0.001")
+# numeric(14,3) holds values below 1e11 (production_batches.yield_quantity, stock_movements).
+QUANTITY_LIMIT = Decimal("1e11")
+# Trigger messages a production can hit (migration 20261202120000) → API error codes.
+_KIND_TRIGGER_ERRORS = {
+    "production_use_needs_raw_item": "a batch recipe ingredient is no longer a raw ingredient",
+    "production_needs_prep_item": "this item is no longer a prep item",
+    "prep_item_needs_production": "a prep item's stock only goes up through a production",
+}
 
 
 def _q(value: Decimal) -> Decimal:
@@ -258,6 +266,8 @@ async def record_production(
     used = [(line, _q(line["quantity"] * batches)) for line in lines]
     if produced <= 0 or any(q <= 0 for _, q in used):
         raise ValidationFailedError("the batch amount is too small", {"field": "batches"})
+    if produced >= QUANTITY_LIMIT or any(q >= QUANTITY_LIMIT for _, q in used):
+        raise ValidationFailedError("the batch amount is too large", {"field": "batches"})
 
     def shortfall(stock: dict[UUID, Decimal]) -> ConflictError | None:
         for line, needed in used:
@@ -328,7 +338,13 @@ async def record_production(
                         ctx.actor_id,
                     ),
                 )
+    except errors.NumericValueOutOfRange:
+        # The prep item's on-hand total would no longer fit its column.
+        raise ValidationFailedError("the batch amount is too large", {"field": "batches"}) from None
     except errors.CheckViolation as exc:
+        message = getattr(exc.diag, "message_primary", None) or ""
+        if message in _KIND_TRIGGER_ERRORS:
+            raise ConflictError(message, _KIND_TRIGGER_ERRORS[message]) from None
         if getattr(exc.diag, "constraint_name", None) != "outlet_stock_on_hand_check":
             raise
         # Another movement took raw stock between the check and the insert: report it now.

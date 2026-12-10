@@ -10076,21 +10076,6 @@
             ],
             "title": "Display Unit"
           },
-          "kind": {
-            "anyOf": [
-              {
-                "enum": [
-                  "raw",
-                  "prep"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Kind"
-          },
           "name": {
             "anyOf": [
               {

@@ -347,20 +347,95 @@ def test_prep_item_never_restocked_bought_or_adjusted_up(client, ctx) -> None:
         )
 
 
-def test_kind_locked_and_archive_guard(client, ctx) -> None:
+def test_kind_fixed_at_creation_and_archive_guard(client, ctx) -> None:
     owner = ctx["owner"]
+    # No screen changes kind (Daftar bahan edits nama + satuan dasar only): PATCH ignores it (#140).
     res = client.patch(
         f"/api/v1/owner/stock-items/{ctx['whipped']}", headers=owner, json={"kind": "raw"}
     )
-    assert res.status_code == 409 and res.json()["error"]["code"] == "stock_item_kind_locked"
+    assert res.status_code == 204
     res = client.delete(f"/api/v1/owner/stock-items/{ctx['heavy']}", headers=owner)
     assert res.status_code == 409 and res.json()["error"]["code"] == "stock_item_in_prep_recipe"
-
-    # An unused item may still switch kind.
-    fresh = client.post(
-        "/api/v1/owner/stock-items", headers=owner, json={"name": "Saus keju", "unit": "ml"}
-    ).json()["id"]
-    res = client.patch(f"/api/v1/owner/stock-items/{fresh}", headers=owner, json={"kind": "prep"})
-    assert res.status_code == 204
     items = {i["name"]: i for i in client.get("/api/v1/owner/stock-items", headers=owner).json()}
-    assert items["Saus keju"]["kind"] == "prep" and items["Heavy cream"]["kind"] == "raw"
+    assert items["Whipped cream"]["kind"] == "prep" and items["Heavy cream"]["kind"] == "raw"
+
+
+def _new_item(client, ctx, name: str, unit: str, kind: str = "raw") -> str:
+    r = client.post(
+        "/api/v1/owner/stock-items",
+        headers=ctx["owner"],
+        json={"name": name, "unit": unit, "kind": kind},
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def _set_batch_recipe(client, ctx, prep: str, batch_yield: str, lines: dict[str, str]) -> None:
+    res = client.put(
+        f"/api/v1/owner/prep-items/{prep}/recipe",
+        headers=ctx["owner"],
+        json={
+            "batch_yield": batch_yield,
+            "lines": [{"stock_item_id": i, "quantity": q} for i, q in lines.items()],
+        },
+    )
+    assert res.status_code == 200, res.text
+
+
+def test_archived_prep_recipe_no_longer_blocks_raw_item(client, ctx) -> None:
+    """#140: archiving a prep item must not leave its raw items undeletable."""
+    owner = ctx["owner"]
+    raw = _new_item(client, ctx, "Krim kental", "ml")
+    prep = _new_item(client, ctx, "Krim kocok", "g", "prep")
+    _set_batch_recipe(client, ctx, prep, "500", {raw: "450"})
+
+    res = client.patch(f"/api/v1/owner/stock-items/{raw}", headers=owner, json={"unit": "g"})
+    assert res.status_code == 409 and res.json()["error"]["code"] == "stock_item_unit_locked"
+    res = client.delete(f"/api/v1/owner/stock-items/{raw}", headers=owner)
+    assert res.status_code == 409 and res.json()["error"]["code"] == "stock_item_in_prep_recipe"
+
+    assert client.delete(f"/api/v1/owner/stock-items/{prep}", headers=owner).status_code == 204
+    res = client.patch(f"/api/v1/owner/stock-items/{raw}", headers=owner, json={"unit": "g"})
+    assert res.status_code == 204
+    assert client.delete(f"/api/v1/owner/stock-items/{raw}", headers=owner).status_code == 204
+
+
+def test_huge_production_is_a_validation_error(client, ctx) -> None:
+    """#140: a result past numeric(14,3) is 422 on batches, not 500."""
+    raw = _new_item(client, ctx, "Gula pasir sirup", "g")
+    prep = _new_item(client, ctx, "Sirup gula", "ml", "prep")
+    _set_batch_recipe(client, ctx, prep, "1000000", {raw: "1"})
+    res = client.post(
+        f"/api/v1/ops/outlets/{ctx['outlet']}/production-batches",
+        headers=ctx["staff"],
+        json={"prep_item_id": prep, "batches": "9999999"},
+    )
+    assert res.status_code == 422, res.text
+    assert res.json()["error"]["details"]["field"] == "batches"
+
+
+def test_kind_trigger_rejection_is_a_conflict(client, ctx) -> None:
+    """#140: the kind_guard trigger's refusals map to a 409, not 500."""
+    raw = _new_item(client, ctx, "Mentega tawar", "g")
+    prep = _new_item(client, ctx, "Roux", "g", "prep")
+    _set_batch_recipe(client, ctx, prep, "100", {raw: "50"})
+    res = client.post(
+        f"/api/v1/ops/outlets/{ctx['outlet']}/stock-movements",
+        headers=ctx["staff"],
+        json={"type": "restock", "stock_item_id": raw, "quantity": "500"},
+    )
+    assert res.status_code == 201, res.text
+    # The ingredient's kind changes underneath: only reachable past the API and the kind_lock
+    # trigger, so switch triggers off for this one admin statement.
+    admin_sql(
+        "set session_replication_role = replica;"
+        f" update app.stock_items set kind = 'prep' where id = '{UUID(raw)}';"
+        " set session_replication_role = default"
+    )
+    res = client.post(
+        f"/api/v1/ops/outlets/{ctx['outlet']}/production-batches",
+        headers=ctx["staff"],
+        json={"prep_item_id": prep, "batches": "1"},
+    )
+    assert res.status_code == 409, res.text
+    assert res.json()["error"]["code"] == "production_use_needs_raw_item"
