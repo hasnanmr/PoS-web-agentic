@@ -100,6 +100,18 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
   - Status sold out hanya berlaku pada outlet terkait dan kembali tersedia setelah restock.
 - **Traceability:** FR4.3, FR4.7, AC4.3, AC4.7
 
+### US-069 — Mengetahui harga pokok setiap bahan
+
+**Sebagai** owner, **saya ingin** setiap bahan punya harga pokok per outlet yang ikut berubah saat bahan dibeli atau diproduksi, **sehingga** nilai stok, HPP, dan laba bisa dihitung.
+
+- **Fase/Prioritas:** MVP / P1
+- **Acceptance criteria:**
+  - Harga pokok = rata-rata bergerak per bahan per outlet. PO yang diterima memakai harga satuan baris PO; restock manual wajib diisi harga beli > Rp 0 (owner dan staf); produksi bahan setengah jadi memakai total harga bahan baku terpakai ÷ hasil.
+  - Penjualan, waste, adjustment turun, dan bahan baku terpakai produksi dinilai dengan harga pokok saat itu; order yang batal mengembalikan stok dengan harga saat terjual. Setiap movement menyimpan harganya sehingga angka bulan lalu tidak berubah.
+  - Bahan yang punya stok tapi belum punya harga ditandai "Belum ada harga" dan tidak dihitung di total; owner bisa mengisi saldo awal sekali per bahan per outlet di tab Harga bahan.
+  - Staf tidak melihat harga pokok, hanya mengisi harga beli saat restock.
+- **Traceability:** FR4.15–FR4.18, AC4.13–AC4.17 · wireframe O6c, S7, M5c
+
 ### US-008 — Memulai tenant dengan sample menu
 
 **Sebagai** owner baru, **saya ingin** langsung mendapat sample menu yang tampil di web chat, **sehingga** saya dapat mencoba alur produk sebelum memasukkan menu asli.
@@ -907,7 +919,7 @@ Dokumen ini menerjemahkan `PRD-SME-Automation-Platform.md` menjadi backlog user 
 | FR1 Business, outlet, staff | US-001–US-004 |
 | FR2 Order intake (web chat, link outlet, QR meja) | US-008–US-015, US-034, US-042, US-062, US-063 |
 | FR3 Cashflow | US-030–US-032, US-045, US-057–US-061 |
-| FR4 Menu, stock, inventory | US-005–US-008, US-014, US-021, US-045, US-060 |
+| FR4 Menu, stock, inventory | US-005–US-008, US-014, US-021, US-045, US-060, US-069 |
 | FR5 Staff attendance (MVP) and scheduling (Phase 3) | US-046, US-053–US-055 |
 | FR6 Web chat | US-009, US-015, US-023, US-025, US-036–US-037, US-042–US-045, US-052, US-066 |
 | FR7 Admin web app | US-003, US-033–US-035, US-056 |

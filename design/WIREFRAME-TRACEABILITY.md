@@ -33,8 +33,9 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | O3 Bisnis & Outlet (Umum: baris "Link pesan" — Salin · Bagikan; PB1, payment mode + "Order QR meja" (hanya saat Open bill: Masuk open bill · staf terima dulu / Bayar dulu via QRIS), QRIS, cash drawers, attendance tablets, grace period) | US-002, US-017, US-018, US-019, US-020, US-053, US-055, US-067 | T-011, T-014, T-039, T-066, T-118, T-121, T-152 |
 | O4 Staf & Akses (staff invitation, access matrix) | US-003, US-033 | T-006, T-012, T-013, T-066 |
 | O5 Menu, Add-on & Harga Outlet (+ catatan: placeholder form grup add-on, item tanpa grup, data contoh outlet demo) | US-002, US-005, US-008 | T-016, T-017, T-018, T-051, T-066 |
-| O6 Resep & Bahan (tabs Resep menu · Bahan setengah jadi · Daftar bahan · Threshold per outlet; picker labels prep items "· setengah jadi") | US-006, US-007 | T-019, T-021, T-022, T-066, T-150 |
+| O6 Resep & Bahan (tabs Resep menu · Bahan setengah jadi · Daftar bahan · Harga bahan · Threshold per outlet; picker labels prep items "· setengah jadi") | US-006, US-007 | T-019, T-021, T-022, T-066, T-150 |
 | O6b Resep & Bahan — tab Bahan setengah jadi (resep 1 batch dari bahan baku, hasil per batch, dipakai di menu, simulasi produksi per outlet) | US-006 | T-150 |
+| O6c Resep & Bahan — tab Harga bahan (owner; per outlet: stok, harga pokok rata-rata per kg/L/pcs, sumber harga terakhir, "Belum ada harga" + input saldo awal, "Simpan saldo awal") | US-069 | T-156 |
 | O7 Rekomendasi (owner's picks & tags) | US-028, US-029 | T-073, T-074 |
 | O8 Meja & Aturan Reservasi (+ table QR: unduh / ganti token; link outlet & QR from page 07; the "tujuan QR" choice is removed) | US-013, US-022, US-063 | T-054, T-057, T-136, T-147 |
 | O9 Laporan Cashflow & Pengeluaran (biaya saja; PO tidak lagi di sini) | US-030, US-031, US-032 | T-041, T-042, T-043 |
@@ -64,7 +65,7 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | S5c Open Bills setelah split sebagian (sisa di kartu, item lunas bertanda bagian, Sudah dibayar / Sisa, daftar bagian + "Batalkan…", "Bayar sisa", "Split lagi") | US-064, US-020 | T-137, T-138 |
 | S6 Reservasi & Meja (today) | US-024, US-026, US-027 | T-062, T-063, T-064, T-070 |
 | S6b Reservasi & Meja — meja terisi dari pesanan / open bill (bar teal "sejak HH:MM"), "Kosongkan meja" per baris + detail dengan alasan opsional, booking hari ini di meja terisi ditandai merah (FR9.11, PRD v0.25) | US-068, US-027 | T-149, T-153 |
-| S7 Stok & Pergerakan (+ tombol "+ Catat produksi" di header dan tipe Produksi; bahan setengah jadi berlabel "· setengah jadi"; menu terdampak "lewat <bahan setengah jadi>") | US-006, US-007 | T-020, T-022, T-069, T-150 |
+| S7 Stok & Pergerakan (Restock wajib "Harga beli per <satuan>" + total, harga tampil di riwayat; + tombol "+ Catat produksi" di header dan tipe Produksi; bahan setengah jadi berlabel "· setengah jadi"; menu terdampak "lewat <bahan setengah jadi>") | US-006, US-007, US-069 | T-020, T-022, T-069, T-150, T-156 |
 | S7b Stok — Catat produksi bahan setengah jadi (dibuka dari "+ Catat produksi" atau chip Produksi; jumlah batch, hasil, bahan baku terpakai, riwayat produksi/pakai) | US-006 | T-150 |
 | S8 Shift Kasir & Blind Count | US-018, US-030 | T-039, T-040, T-070 |
 | S9 Absensi Saya (own history and selfies; no clock-in here) | US-053 | T-116, T-117, T-122 |
@@ -104,6 +105,7 @@ This document links every wireframe screen in [`SME-POS-Wireframe.figcraft`](SME
 | M4b Reservasi hari ini — kartu meja terisi di atas daftar dengan "Kosongkan meja", booking di meja terisi ditandai (sama dengan S6b) | US-068, US-035 | T-153 |
 | M5 Stok (bar "+ Catat produksi" di atas bar bawah "+ Catat pergerakan") | US-006, US-007, US-035 | T-069, T-072 |
 | M5b Catat produksi (mobile, sama dengan S7b) | US-006, US-035 | T-150 |
+| M5c Catat pergerakan — Restock dengan harga beli wajib (mobile, form sama dengan S7) | US-069, US-006, US-035 | T-156 |
 | M6 Absensi Saya (own history) | US-035, US-053 | T-072, T-117 |
 
 ### Outlet attendance tablet
@@ -187,7 +189,7 @@ Every MVP story has at least one screen, except the backend-only stories marked 
 | US-003 | O1, O4, sidebars |
 | US-004 | S3, O11 |
 | US-005 | O5 |
-| US-006 | O6, O6b, S7, S7b, M5, M5b |
+| US-006 | O6, O6b, S7, S7b, M5, M5b, M5c |
 | US-007 | O6, S7, M5, O2 |
 | US-008 | O1, O5, C2 |
 | US-009 | C1, C8 |
@@ -243,6 +245,7 @@ Every MVP story has at least one screen, except the backend-only stories marked 
 | US-043 | C15 |
 | US-065 (Phase 3) | W1–W12 (reference) |
 | US-066 | C14, C15 |
+| US-069 | O6c, S7, M5c |
 | US-044, US-045 (Phase 2) | Not drawn yet |
 | US-046–US-048 (Phase 3) | Not drawn yet |
 
@@ -276,6 +279,7 @@ Tasks that build a screen or a WhatsApp flow, and where to find them.
 | T-138 Split bill per item (admin UI) | S5, S5a, S5b, S5c, M3, M3a, M3b |
 | T-069 Stock screens | S7, M5 |
 | T-150 Prep items (bahan setengah jadi) | O6, O6b, S7, S7b, M5, M5b |
+| T-156 Stock cost (harga pokok, saldo awal) | O6c, S7, M5c |
 | T-057 Tables and reservation rules | O8 |
 | T-062, T-063, T-064 Staff reservation board, walk-ins, no-show hold (Wave 6) | S6, M4 |
 | T-070 Reservation/table view and cashier shift | S6, S8, M4 |
